@@ -1,36 +1,8 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import Hub from "./Hub.jsx";
 import PoolGame from "./PoolGame.jsx";
 import BowlingGame from "./BowlingGame.jsx";
 import { postToAirtable, detectPlatform, speakText, AudioButton, BG, GOLD, LIGHT, page, center, goldBtn, card, StarRow, FeedbackScreen } from "./shared.jsx";
-
-// ── HUB ───────────────────────────────────────────────────────────────────────
-const HUB_TTS=`Welcome to Cognitive Games. This is a suite of brain training games designed for sharp, curious minds of all ages. There are seven games to choose from. Animal Diagnosis Challenge — clinical reasoning with real veterinary cases. Pattern Completion — visual logic puzzles across three levels. Veterinary Word Association — find the term that doesn't belong. What Would You Do — everyday decision-making stories. Memory Pair Match — a card matching memory game. Table Pool — an accessible billiards game where you drag to aim and clear the table. And Bowling — drag to aim, pull back to throw, and knock down all ten pins across a full ten-frame game. Take your time, tap any game to begin, and enjoy.`;
-
-function Hub({onSelect}){
-  const games=[
-    {id:"diagnosis",icon:"🐾",title:"Animal Diagnosis Challenge",desc:"Clinical reasoning across Dogs, Cats & Chickens",color:"#7dd3fc"},
-    {id:"pattern",  icon:"🧩",title:"Pattern Completion",         desc:"Visual logic puzzles across 3 difficulty levels", color:"#c084fc"},
-    {id:"word",     icon:"🔤",title:"Veterinary Word Association", desc:"Find the clinical term that doesn't belong",      color:"#86efac"},
-    {id:"stories",  icon:"🌍",title:"What Would You Do?",          desc:"Everyday decision-making scenarios",              color:"#f97316"},
-    {id:"memory",   icon:"🃏",title:"Memory Pair Match",           desc:"Flip cards and find the matching pairs",          color:"#fbbf24"},
-    {id:"pool",     icon:"🎱",title:"Table Pool",                  desc:"Drag to aim, plan your shot, clear the table",    color:"#f472b6"},
-    {id:"bowling",  icon:"🎳",title:"Bowling",                     desc:"Drag to aim, throw, and knock down all ten pins", color:"#22c55e"},
-  ];
-  return(<div style={center}><div style={{maxWidth:680,width:"100%",textAlign:"center"}}>
-    <div style={{fontSize:72,marginBottom:16}}>🧠</div>
-    <h1 style={{fontSize:38,fontWeight:"bold",color:GOLD,marginBottom:12,lineHeight:1.2}}>Cognitive Games</h1>
-    <p style={{fontSize:22,color:LIGHT,fontWeight:"bold",marginBottom:24,lineHeight:1.6}}>A suite of brain training games for sharp, curious minds — designed with care for players of all ages and abilities.</p>
-    <AudioButton text={HUB_TTS} large/>
-    <p style={{color:LIGHT,fontSize:19,fontWeight:"bold",marginBottom:24}}>We'll walk you through everything before you start.</p>
-    <div style={{display:"flex",flexDirection:"column",gap:14,marginBottom:24}}>
-      {games.map(g=>(<button key={g.id} onClick={()=>onSelect(g.id)} style={{background:"#1e293b",border:`2px solid ${g.color}44`,borderRadius:18,padding:"22px 28px",cursor:"pointer",textAlign:"left",display:"flex",alignItems:"center",gap:20}}>
-        <span style={{fontSize:44}}>{g.icon}</span>
-        <div><p style={{color:g.color,fontSize:22,fontWeight:"bold",margin:"0 0 4px"}}>{g.title}</p><p style={{color:LIGHT,fontSize:18,fontWeight:"bold",margin:0}}>{g.desc}</p></div>
-      </button>))}
-    </div>
-    <p style={{color:LIGHT,fontSize:19,fontWeight:"bold"}}>No time limits · Large text · Accessibility first</p>
-  </div></div>);
-}
 
 // ── ANIMAL DIAGNOSIS ──────────────────────────────────────────────────────────
 const DIAG_TTS=`Hey, welcome. This is the Animal Diagnosis Challenge — built for someone with real clinical experience. Each round gives you a patient with presenting symptoms. Pick the right diagnosis from three options. You get two attempts per case, and after each one we'll walk through exactly what the diagnosis was and why. No time pressure. Take as long as you need. Tap Begin Rounds when you're ready.`;
@@ -355,6 +327,7 @@ function MemoryGame({onBack}){
 // ── ROOT ──────────────────────────────────────────────────────────────────────
 export default function App(){
   const[view,setView]=useState("hub");
+  useLayoutEffect(()=>{window.scrollTo(0,0);},[view]);
   if(view==="diagnosis")return <DiagnosisGame onBack={()=>setView("hub")}/>;
   if(view==="pattern")  return <PatternGame   onBack={()=>setView("hub")}/>;
   if(view==="word")     return <WordGame       onBack={()=>setView("hub")}/>;
