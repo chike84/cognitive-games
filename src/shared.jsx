@@ -1,15 +1,26 @@
 import { useState, useEffect } from "react";
 
-// ── Airtable ──────────────────────────────────────────────────────────────────
-const AIRTABLE_TOKEN   = import.meta.env.VITE_AIRTABLE_TOKEN;
-const AIRTABLE_BASE_ID = import.meta.env.VITE_AIRTABLE_BASE_ID;
-export async function postToAirtable(table, fields) {
+// ── Airtable (via /api/log, which holds the token) ────────────────────────────
+// Records posted in the same tick are sent as one request per table.
+const pending=new Map();
+export function postToAirtable(table, fields) {
+  if(pending.size===0)queueMicrotask(flushResults);
+  if(!pending.has(table))pending.set(table,[]);
+  pending.get(table).push(fields);
+}
+function flushResults(){
+  const batches=[...pending];
+  pending.clear();
+  for(const[table,records]of batches)sendResults(table,records);
+}
+async function sendResults(table, records) {
   try {
-    await fetch(`https://api.airtable.com/v0/${AIRTABLE_BASE_ID}/${encodeURIComponent(table)}`, {
-      method:"POST", headers:{"Authorization":`Bearer ${AIRTABLE_TOKEN}`,"Content-Type":"application/json"},
-      body:JSON.stringify({records:[{fields}]}),
+    const res=await fetch("/api/log",{
+      method:"POST", headers:{"Content-Type":"application/json"}, keepalive:true,
+      body:JSON.stringify({table,records}),
     });
-  } catch(e){console.error("Airtable:",e);}
+    if(!res.ok)console.error(`Saving results failed: HTTP ${res.status}`);
+  } catch(e){console.error("Saving results failed:",e);}
 }
 
 // ── TTS ───────────────────────────────────────────────────────────────────────
