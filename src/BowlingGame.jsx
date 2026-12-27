@@ -8,6 +8,7 @@ const BALL_R = 4.2, PIN_R = 2.4;
 const FOUL_Y = LANE_LEN - 16;
 const HEAD_PIN_Y = 46, ROW_SPACING = 8.6, PIN_SPACING = 5.6;
 const MAX_PULL = 46, MAX_SHOT_SPEED = 210, MIN_PULL_TO_FIRE = 4;
+const AIM_STEP = 0.5, MAX_AIM_STEPS = 10; // the Left / Right buttons turn the aim half a degree at a time
 const FRICTION = 34, MIN_SPEED = 2.5;
 const PIN_FRICTION = 260;
 const REST_PIN = 0.55;
@@ -85,16 +86,23 @@ function computeScores(frames) {
   }
   return out;
 }
-const rollSymbol = (roll, frameIdx, rollInFrame, frameRolls) => {
-  if (roll === 10) return "X";
-  if (rollInFrame > 0) {
-    const prior = frameRolls.slice(0, rollInFrame).reduce((a, b) => a + b, 0);
-    if (prior + roll === 10) return "/";
+// Is the next ball the first at its set of pins? (After a gutter ball it isn't, though all ten still stand.)
+function isFirstBall(rolls) {
+  let balls = 0, down = 0;
+  for (const roll of rolls) {
+    balls += 1; down += roll;
+    if (down === 10 || balls === 2) { balls = 0; down = 0; }
   }
+  return balls === 0;
+}
+const rollSymbol = (roll, frameRolls, rollInFrame) => {
+  const before = frameRolls.slice(0, rollInFrame);
+  if (isFirstBall(before)) return roll === 10 ? "X" : roll === 0 ? "—" : String(roll);
+  if (roll > 0 && (before.reduce((a, b) => a + b, 0) + roll) % 10 === 0) return "/";
   return roll === 0 ? "—" : String(roll);
 };
 
-const BOWL_TTS = `Welcome to Bowling. Drag your finger anywhere on the lane, pull back from the ball, and let go to roll — the further you pull back, the harder you'll throw. A dashed line shows exactly where the ball is heading. Knock down as many of the ten pins as you can. You get two rolls per frame, unless you strike all ten pins on your first roll. Ten frames make a full game, and the tenth frame gives you bonus rolls if you strike or spare. No clock, no penalty for a gutter ball — take all the time you need. Tap Start Game when you're ready.`;
+const BOWL_TTS = `Welcome to Bowling. A dotted line shows where the ball is heading. Tap the Left and Right buttons to move the line, then tap Roll. If you'd rather throw the ball yourself, drag your finger on the lane, pull back from the ball, and let go — the further you pull back, the harder you'll throw. Knock down as many of the ten pins as you can. You get two rolls per frame, unless you strike all ten pins on your first roll. Ten frames make a full game, and the tenth frame gives you bonus rolls if you strike or spare. No clock, no penalty for a gutter ball — take all the time you need. Tap Start Game when you're ready.`;
 const BOWL_BYE = `Great game — that's all ten frames. Reading the lane and lining up each roll takes real focus and patience. Come back whenever you'd like another game.`;
 
 // ── PROJECTION (perspective lane view — mirrors the 3D feel of Table Pool) ────
@@ -273,27 +281,29 @@ function drawBall(ctx, x, y, r) {
 }
 
 // ── SCOREBOARD ────────────────────────────────────────────────────────────────
+const SCORE_CSS = `
+.bowl-frames{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;list-style:none;margin:0 0 12px;padding:0}
+@media (min-width:760px){.bowl-frames{grid-template-columns:repeat(9,minmax(0,1fr)) minmax(0,1.3fr)}}
+.bowl-lane{width:100%;max-width:clamp(240px,calc((100vh - 440px)*.75),620px)}
+.bowl-btn:focus-visible{outline:5px solid #ffffff;outline-offset:6px}
+.bowl-btn[aria-disabled="true"]{cursor:default}`;
 function Scoreboard({ frames, scores, currentFrame }) {
   return (
-    <div style={{ display: "flex", overflowX: "auto", gap: 3, marginBottom: 16, paddingBottom: 4 }}>
+    <ol className="bowl-frames" aria-label="Scorecard">
       {frames.map((fr, i) => {
-        const sc = scores[i];
         const active = i === currentFrame;
+        const marks = (i === 9 ? [0, 1, 2] : [0, 1]).map(ri => (fr[ri] === undefined ? "" : rollSymbol(fr[ri], fr, ri)));
         return (
-          <div key={i} style={{ minWidth: i === 9 ? 66 : 48, background: active ? "#1e3a5f" : PX_PAPER, ...pixelBorder(active ? "#7dd3fc" : "#334155", 2), padding: "6px 4px", flexShrink: 0 }}>
-            <p style={{ ...PixelLabel, color: LIGHT, fontSize: 11, textAlign: "center", margin: "0 0 4px" }}>{i + 1}</p>
-            <div style={{ display: "flex", justifyContent: "center", gap: 3, marginBottom: 4 }}>
-              {(i === 9 ? [0, 1, 2] : [0, 1]).map(ri => {
-                const roll = fr[ri];
-                const sym = roll === undefined ? "" : rollSymbol(roll, i, ri, fr);
-                return <span key={ri} style={{ ...PixelLabel, color: sym === "X" || sym === "/" ? GOLD : "#e2e8f0", fontSize: 16, minWidth: 12, textAlign: "center" }}>{sym}</span>;
-              })}
+          <li key={i} aria-current={active ? "step" : undefined} style={{ background: active ? "#1e3a5f" : PX_PAPER, ...pixelBorder(active ? "#7dd3fc" : "#334155", 2), padding: "4px 2px" }}>
+            <p style={{ ...PixelLabel, color: active ? "#ffffff" : LIGHT, fontSize: 14, textAlign: "center", margin: 0 }}>{i + 1}</p>
+            <div style={{ display: "flex", justifyContent: "center", gap: 4, minHeight: 25 }}>
+              {marks.map((sym, ri) => <span key={ri} style={{ ...PixelLabel, color: sym === "X" || sym === "/" ? GOLD : "#e2e8f0", fontSize: 18, minWidth: 12, textAlign: "center", letterSpacing: 0 }}>{sym}</span>)}
             </div>
-            <p style={{ ...PixelLabel, color: GOLD, fontSize: 15, textAlign: "center", margin: 0 }}>{sc ? sc.cumulative : "—"}</p>
-          </div>
+            <p style={{ ...PixelLabel, color: GOLD, fontSize: 18, textAlign: "center", margin: 0, letterSpacing: 0, minHeight: 25 }}>{scores[i] ? scores[i].cumulative : ""}</p>
+          </li>
         );
       })}
-    </div>
+    </ol>
   );
 }
 
@@ -303,12 +313,15 @@ export default function BowlingGame({ onBack }) {
   const [frames, setFrames] = useState(() => Array.from({ length: 10 }, () => []));
   const [currentFrame, setCurrentFrame] = useState(0);
   const [statusMsg, setStatusMsg] = useState("");
+  const [rolling, setRolling] = useState(false);
 
-  const canvasRef = useRef(null), hudRef = useRef(null), powerMeterRef = useRef(null);
+  const canvasRef = useRef(null), powerMeterRef = useRef(null);
   const ballRef = useRef(makeBall());
   const pinsRef = useRef(freshPins());
   const aimRef = useRef({ active: false, pointerId: null });
   const aimStateRef = useRef(null);
+  const aimStepRef = useRef(0); // Left / Right button aim, in AIM_STEPs from straight ahead
+  const endTimersRef = useRef([]);
   const animatingRef = useRef(false), gameOverRef = useRef(false);
   const rafIdRef = useRef(null), lastTsRef = useRef(null);
   const rollEventsRef = useRef([]);
@@ -316,6 +329,11 @@ export default function BowlingGame({ onBack }) {
   const currentFrameRef = useRef(0);
   const sessionStartRef = useRef(Date.now());
   const rollCountRef = useRef(0);
+
+  function buttonDirection() {
+    const angle = aimStepRef.current * AIM_STEP * Math.PI / 180;
+    return { dirX: Math.sin(angle), dirY: -Math.cos(angle) };
+  }
 
   function draw() {
     const canvas = canvasRef.current; if (!canvas) return;
@@ -347,17 +365,18 @@ export default function BowlingGame({ onBack }) {
     ctx.lineWidth = Math.max(3, w * 0.008); ctx.strokeStyle = PX_INK;
     ctx.beginPath(); ctx.moveTo(laneCorners[0].x, laneCorners[0].y); for (let i = 1; i < 4; i++) ctx.lineTo(laneCorners[i].x, laneCorners[i].y); ctx.closePath(); ctx.stroke();
 
-    if (aimStateRef.current && !animatingRef.current) {
+    if (!animatingRef.current && !gameOverRef.current) {
       const ball = ballRef.current;
-      const { dirX, dirY } = aimStateRef.current;
+      const { dirX, dirY } = aimStateRef.current || buttonDirection();
       const t = dirY < -0.001 ? Math.min(ball.y / -dirY, 200) : 200;
-      const dotSize = Math.max(3, Math.round(w * 0.008));
+      const dotSize = Math.max(6, Math.round(w * 0.016));
       const steps = 14;
-      ctx.fillStyle = "#ffffff";
       for (let i = 1; i <= steps; i++) {
         const tt = (t * i) / steps;
         const sp = tableToScreen(ball.x + dirX * tt, ball.y + dirY * tt);
-        ctx.fillRect(Math.round(sp.x - dotSize / 2), Math.round(sp.y - dotSize / 2), dotSize, dotSize);
+        const dx = Math.round(sp.x - dotSize / 2), dy = Math.round(sp.y - dotSize / 2);
+        ctx.fillStyle = PX_INK; ctx.fillRect(dx - 2, dy - 2, dotSize + 4, dotSize + 4);
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(dx, dy, dotSize, dotSize);
       }
     }
 
@@ -372,13 +391,6 @@ export default function BowlingGame({ onBack }) {
     const br = BALL_R * unitScaleX * scaleAt(Math.max(0, Math.min(LANE_LEN, ball.y)));
     drawBall(ctx, bsp.x, bsp.y, br);
 
-    if (hudRef.current) {
-      let top = bsp.y - br - 16, anchorBottom = true;
-      if (top < 50) { top = bsp.y + br + 16; anchorBottom = false; }
-      hudRef.current.style.left = `${Math.min(Math.max(bsp.x, 100), w - 100)}px`;
-      hudRef.current.style.top = `${top}px`;
-      hudRef.current.style.transform = anchorBottom ? "translate(-50%,-100%)" : "translate(-50%,0%)";
-    }
     if (powerMeterRef.current) {
       if (aimStateRef.current && !animatingRef.current) {
         powerMeterRef.current.style.display = "flex";
@@ -396,11 +408,17 @@ export default function BowlingGame({ onBack }) {
 
   function setupFrame(frameIdx, frameRolls) {
     ballRef.current = makeBall();
+    aimStepRef.current = 0;
     if (needsFreshRack(frameRolls)) pinsRef.current = freshPins();
     requestAnimationFrame(draw);
   }
 
   function resetGame() {
+    // Stop a ball still rolling, or a finished game about to change screens, from landing in the new game.
+    if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
+    endTimersRef.current.forEach(clearTimeout);
+    animatingRef.current = false; setRolling(false);
+    aimRef.current.active = false; aimStateRef.current = null;
     framesRef.current = Array.from({ length: 10 }, () => []);
     setFrames(framesRef.current);
     currentFrameRef.current = 0; setCurrentFrame(0);
@@ -408,7 +426,7 @@ export default function BowlingGame({ onBack }) {
     gameOverRef.current = false;
     sessionStartRef.current = Date.now();
     setupFrame(0, []);
-    setStatusMsg("Drag anywhere on the lane, pull back from the ball, and release to roll.");
+    setStatusMsg("Aim with Left and Right, then tap Roll.");
   }
 
   function updatePointer(clientX, clientY) {
@@ -442,12 +460,27 @@ export default function BowlingGame({ onBack }) {
     aimRef.current.active = false;
     const aim = aimStateRef.current; aimStateRef.current = null;
     if (!aim || aim.pullDist < MIN_PULL_TO_FIRE) { draw(); return; }
-    const ball = ballRef.current;
-    const speed = aim.power * MAX_SHOT_SPEED;
-    ball.vx = aim.dirX * speed; ball.vy = aim.dirY * speed; ball.atRest = false;
-    playRelease(aim.power);
+    throwBall(aim);
+  }
+  function throwBall({ dirX, dirY, power }) {
+    const ball = ballRef.current, speed = power * MAX_SHOT_SPEED;
+    ball.vx = dirX * speed; ball.vy = dirY * speed; ball.atRest = false;
+    playRelease(power);
     rollEventsRef.current = [];
     startAnimation();
+  }
+  function nudgeAim(by) {
+    if (animatingRef.current || gameOverRef.current) return;
+    const n = Math.max(-MAX_AIM_STEPS, Math.min(MAX_AIM_STEPS, aimStepRef.current + by));
+    const atEdge = n === aimStepRef.current, steps = Math.abs(n);
+    aimStepRef.current = n;
+    setStatusMsg(n === 0 ? "Aiming straight ahead." : `Aiming ${steps} step${steps === 1 ? "" : "s"} ${n < 0 ? "left" : "right"}.${atEdge ? " That's as far as it goes." : ""}`);
+    draw();
+  }
+  // Speed varies a little each time, so one aim setting isn't a guaranteed strike.
+  function rollWithButton() {
+    if (animatingRef.current || gameOverRef.current) return;
+    throwBall({ ...buttonDirection(), power: 0.86 + Math.random() * 0.1 });
   }
   function pointerCancel(e) {
     if (!aimRef.current.active || aimRef.current.pointerId !== e.pointerId) return;
@@ -456,7 +489,7 @@ export default function BowlingGame({ onBack }) {
 
   function startAnimation() {
     if (animatingRef.current) return;
-    animatingRef.current = true; lastTsRef.current = null;
+    animatingRef.current = true; setRolling(true); setStatusMsg("Rolling..."); lastTsRef.current = null;
     rafIdRef.current = requestAnimationFrame(loop);
   }
   function loop(ts) {
@@ -470,7 +503,7 @@ export default function BowlingGame({ onBack }) {
     if (!isSettled(ballRef.current, pinsRef.current)) {
       rafIdRef.current = requestAnimationFrame(loop);
     } else {
-      animatingRef.current = false;
+      animatingRef.current = false; setRolling(false);
       finalizeRoll();
     }
   }
@@ -495,13 +528,15 @@ export default function BowlingGame({ onBack }) {
     const frameRolls = newFrames[fIdx];
     const over = isFrameOver(fIdx, frameRolls);
 
-    if (pinsCount === 10) playStrike();
+    const firstBall = isFirstBall(frameRolls.slice(0, -1));
+    const clearedRack = needsFreshRack(frameRolls);
+    if (firstBall && pinsCount === 10) playStrike();
     else if (wasGutter) playGutter();
 
     let msg;
     if (wasGutter) msg = "Gutter ball — no pins this time. Line up your next roll.";
-    else if (pinsCount === 10) msg = "Strike! All ten pins down! 🎉";
-    else if (frameRolls.length === 2 && frameRolls[0] + frameRolls[1] === 10) msg = "Spare! You cleared the rest of the pins.";
+    else if (firstBall && pinsCount === 10) msg = "Strike! All ten pins down! 🎉";
+    else if (!firstBall && clearedRack && pinsCount > 0) msg = "Spare! You cleared the rest of the pins.";
     else msg = `${pinsCount} pin${pinsCount === 1 ? "" : "s"} down.`;
     setStatusMsg(msg);
 
@@ -529,10 +564,10 @@ export default function BowlingGame({ onBack }) {
       "Ease Rating": "—", "Enjoy Rating": "—", Platform: detectPlatform(),
     });
     setStatusMsg(`Game over — final score: ${finalScore}`);
-    setTimeout(() => speakText(BOWL_BYE, null, null), 1600);
-    setTimeout(() => setScreen("done"), 2400);
+    endTimersRef.current = [setTimeout(() => speakText(BOWL_BYE, null, null), 1600), setTimeout(() => setScreen("done"), 2400)];
   }
 
+  useEffect(() => { window.scrollTo(0, 0); }, [screen]);
   useEffect(() => {
     if (screen !== "game") return;
     const handleResize = () => draw();
@@ -543,6 +578,7 @@ export default function BowlingGame({ onBack }) {
 
   useEffect(() => () => {
     if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
+    endTimersRef.current.forEach(clearTimeout);
     window.speechSynthesis?.cancel();
   }, []);
 
@@ -550,14 +586,14 @@ export default function BowlingGame({ onBack }) {
 
   // ── SCREENS ─────────────────────────────────────────────────────────────────
   if (screen === "home") return (
-    <div style={center}><div style={{ maxWidth: 640, width: "100%", textAlign: "center" }}>
+    <main style={center}><div style={{ maxWidth: 640, width: "100%", textAlign: "center" }}>
       <div style={{ fontSize: 64, marginBottom: 12 }}>🎳</div>
       <PixelHeading size={36} style={{ marginBottom: 10 }}>Bowling</PixelHeading>
-      <p style={{ fontSize: 22, color: LIGHT, fontWeight: "bold", marginBottom: 20, lineHeight: 1.5, marginTop: 16 }}>Drag to aim, pull back to power your throw, and knock down all ten pins — a classic game of aim and timing.</p>
+      <p style={{ fontSize: 22, color: LIGHT, fontWeight: "bold", marginBottom: 20, lineHeight: 1.5, marginTop: 16 }}>Line up your aim, roll the ball, and knock down all ten pins — a classic game of aim and focus.</p>
       <div style={{ ...pixelCard, textAlign: "left" }}>
         <p style={{ ...PixelLabel, color: "#7dd3fc", fontSize: 17, marginBottom: 14 }}>HOW TO PLAY</p>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {[["👆", "Drag anywhere on the lane, pull back from the ball"], ["🎯", "Release to roll — further pull-back means more power"], ["🎳", "Two rolls per frame, unless you strike on the first"], ["🏆", "Ten frames make a full game — strikes and spares earn bonus points"]].map(([icon, text], i) => (
+          {[["🎯", "Tap Left or Right to aim, then tap Roll"], ["👆", "Or drag back from the ball and let go — further means faster"], ["🎳", "Two rolls per frame, unless you strike on the first"], ["🏆", "Ten frames make a full game — strikes and spares earn bonus points"]].map(([icon, text], i) => (
             <div key={i} style={{ display: "flex", alignItems: "center", gap: 14, background: BG, ...pixelBorder("#334155", 2), padding: "12px 16px" }}><span style={{ fontSize: 28 }}>{icon}</span><span style={{ color: "#e2e8f0", fontSize: 19, fontWeight: "bold" }}>{text}</span></div>
           ))}
         </div>
@@ -569,33 +605,40 @@ export default function BowlingGame({ onBack }) {
         <button onClick={onBack} style={pixelBtnGhost}>← Hub</button>
       </div>
       <p style={{ color: LIGHT, fontSize: 19, fontWeight: "bold" }}>No time limits · No penalties · 10 frames per game</p>
-    </div></div>
+    </div></main>
   );
 
   if (screen === "done") return <FeedbackScreen onBack={onBack} gameName="Bowling" table="Bowling" />;
 
   return (
-    <div style={{ ...page, display: "flex", flexDirection: "column", alignItems: "center" }}>
+    <main style={{ ...page, display: "flex", flexDirection: "column", alignItems: "center" }}>
       <div style={{ maxWidth: 940, width: "100%" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
           <button onClick={onBack} style={pixelBtnGhost}>← Hub</button>
           <div style={{ textAlign: "center" }}>
-            <span style={{ ...PixelLabel, color: GOLD, fontSize: 17 }}>🎳 Frame {Math.min(currentFrame + 1, 10)} of 10</span>
+            <h1 style={{ position: "absolute", width: 1, height: 1, margin: 0, overflow: "hidden", clipPath: "inset(50%)" }}>Bowling</h1>
+            <span style={{ ...PixelLabel, color: GOLD, fontSize: 17 }}>Frame {Math.min(currentFrame + 1, 10)} of 10</span>
             <span style={{ ...PixelLabel, color: LIGHT, fontSize: 16, display: "block" }}>Score: {(() => { const done = scores.filter(Boolean); return done.length ? done[done.length - 1].cumulative : 0; })()}</span>
           </div>
           <button onClick={resetGame} style={pixelBtnGhost}>🔄 Reset</button>
         </div>
+        <style>{SCORE_CSS}</style>
         <Scoreboard frames={frames} scores={scores} currentFrame={currentFrame} />
-        <div style={{ position: "relative", width: "100%", maxWidth: 620, aspectRatio: "3/4", margin: "0 auto 16px", touchAction: "none", background: "#000", imageRendering: "pixelated", ...pixelBorder(PX_INK, 5) }}>
+        <p role="status" style={{ ...PixelLabel, color: "#ffffff", fontSize: 18, lineHeight: 1.35, letterSpacing: 0, minHeight: 50, margin: "0 0 12px", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>{statusMsg}</p>
+        <div className="bowl-lane" style={{ position: "relative", aspectRatio: "3/4", margin: "0 auto 14px", touchAction: "none", background: "#000", imageRendering: "pixelated", ...pixelBorder(PX_INK, 5) }}>
           <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block", touchAction: "none", imageRendering: "pixelated" }}
             onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerCancel} onPointerLeave={pointerCancel} />
-          <div ref={hudRef} style={{ position: "absolute", pointerEvents: "none", background: "rgba(15,23,42,0.92)", ...pixelBorder(GOLD, 3), padding: "8px 14px", color: "#fff", ...PixelLabel, fontSize: 16, whiteSpace: "nowrap", maxWidth: "80%", overflow: "hidden", textOverflow: "ellipsis", textAlign: "center" }}>{statusMsg}</div>
           <div ref={powerMeterRef} style={{ position: "absolute", display: "none", gap: 2, width: 130, height: 16, background: PX_PAPER, ...pixelBorder("#334155", 2), transform: "translate(-50%,0)", pointerEvents: "none" }}>
             {Array.from({ length: 10 }).map((_, i) => <div key={i} className="seg" style={{ flex: 1, height: "100%", background: PX_INK }} />)}
           </div>
         </div>
-        <p style={{ color: LIGHT, fontSize: 17, fontWeight: "bold", textAlign: "center" }}>Drag anywhere on the lane, pull back from the ball, and release to roll.</p>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr 1fr", gap: 14, maxWidth: 620, margin: "0 auto 14px" }}>
+          {[["◀ Left", () => nudgeAim(-1), pixelBtnGhost], ["Roll", rollWithButton, pixelBtn], ["Right ▶", () => nudgeAim(1), pixelBtnGhost]].map(([label, onClick, look]) => (
+            <button key={label} type="button" className="bowl-btn" aria-disabled={rolling} onClick={onClick} style={{ ...look, fontSize: label === "Roll" ? 26 : 19, minHeight: 68, padding: "8px 4px", ...(label === "Roll" ? {} : { borderColor: "#7dd3fc" }), letterSpacing: 0, whiteSpace: "nowrap", cursor: undefined, touchAction: "manipulation" }}>{label}</button>
+          ))}
+        </div>
+        <p style={{ color: LIGHT, fontSize: 18, fontWeight: "bold", textAlign: "center" }}>You can also drag back from the ball and let go.</p>
       </div>
-    </div>
+    </main>
   );
 }

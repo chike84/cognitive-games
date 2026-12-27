@@ -1,0 +1,67 @@
+/* Shared look for the board-game screens. Sizes are in rem so they grow with the browser's text-size setting. */
+@font-face{font-family:"Atkinson Hyperlegible";font-weight:400;font-display:swap;src:url("./fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Atkinson Hyperlegible";font-weight:700;font-display:swap;src:url("./fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2")}
+@font-face{font-family:"Josefin Sans";font-weight:700;font-display:swap;src:url("./fonts/josefin-sans-latin-700-normal.woff2") format("woff2")}
+
+body{margin:0}
+.cg{--bg:#fbf6ea;--text:#1f2a37;--edge:#1f2a37;--lid:#1f5f4a;--ray:#2a7059;--panel:#fbf6ea;--listen-bg:#1f2a37;--listen-text:#ffffff;--shelf:#8a5a36;--paper:#fffdf6;--rule:#d8cdb4;--accent:#a63d2a;--field:#7fb3a2;--felt:#1f5f4a;--board:#8a5a36;--face:#fffdf6;
+  color-scheme:light;min-height:100vh;background:var(--bg);color:var(--text);font-family:"Atkinson Hyperlegible",Verdana,sans-serif;font-size:1.3125rem;line-height:1.45}
+.cg[data-theme="dark"]{--bg:#14201c;--text:#f6efdf;--edge:#f6efdf;--lid:#17493a;--ray:#1c5646;--panel:#e9dcc0;--listen-bg:#f3c75a;--listen-text:#1f2a37;--shelf:#a87348;--paper:#22322c;--rule:#4d6158;--accent:#f0a08e;--field:#17302a;--felt:#123a2d;--board:#5c3c24;--face:#e9dcc0;color-scheme:dark}
+.cg *{box-sizing:border-box}
+.cg button{font:inherit;cursor:pointer;touch-action:manipulation}
+.cg button:focus-visible{outline:5px solid var(--text);outline-offset:4px}
+
+.cg-theme{align-self:flex-end;display:flex;align-items:center;gap:.6rem;min-height:3.25rem;margin-bottom:1.25rem;padding:.6rem 1.1rem;background:transparent;color:var(--text);border:3px solid var(--edge);border-radius:10px;text-align:left}
+.cg-theme svg{flex:none;width:1.5rem;height:1.5rem}
+.cg-listen{display:flex;align-items:center;justify-content:center;gap:18px;padding:1.1rem 24px;background:var(--listen-bg);color:var(--listen-text);border:3px solid var(--edge);border-radius:3.5rem;text-align:left}
+.cg-listen svg{flex:none;width:3rem;height:3rem}
+.cg-listen span{display:flex;flex-direction:column}
+.cg-listen strong{font-size:1.75rem;line-height:1.25}
+.cg-note{margin:1.25rem 0;text-align:center}
+.cg-sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+:where(.cg) :where(p,h1,h2,ul){margin:0}
+.cg-btn{display:flex;align-items:center;justify-content:center;gap:.6rem;min-height:3.25rem;padding:.5rem 1.25rem;background:var(--bg);color:var(--text);border:3px solid var(--edge);border-radius:12px;font-weight:700!important;line-height:1.2}
+.cg-btn svg{flex:none;width:1.6rem;height:1.6rem}
+.cg-btn-main{background:#a63d2a;color:#ffffff;font-size:1.6rem!important;min-height:4.25rem;padding:.75rem 1.75rem}
+.cg-row{display:flex;flex-wrap:wrap;justify-content:center;gap:1rem}
+
+.cg-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:.75rem clamp(12px,3.5vw,28px);background:var(--bg);border-bottom:4px solid var(--edge)}
+.cg-bar .cg-btn{padding:.5rem .9rem .5rem .6rem}
+.cg-bar-title{flex:1 1 4rem;text-align:center;line-height:1.2}
+.cg-bar-title h1{font-size:clamp(1.125rem,.7rem + 1.8vw,1.75rem)}
+.cg-bar-title span+span{margin-left:1.25rem}
+.cg-bar .cg-read{padding:.5rem .9rem;background:var(--listen-bg);color:var(--listen-text)}
+
+.cg-home{max-width:46rem;margin:0 auto;padding:1.5rem 20px 3rem;display:flex;flex-direction:column;gap:1.4rem;text-align:center}
+.cg-home-art{align-self:center;width:15rem;max-width:80%;padding:1rem 1.5rem;box-sizing:border-box;background:var(--panel);border:4px solid var(--edge);border-radius:14px}
+.cg-home-art svg{display:block;width:100%}
+.cg-home h1{font-size:clamp(2rem,1.3rem + 3vw,3rem);line-height:1.1}
+.cg-home h2{font-size:1.75rem;line-height:1.2}
+.cg-lede{font-size:1.5rem}
+.cg-steps{margin:0;padding:1rem 1.25rem 1rem 3rem;text-align:left;background:var(--paper);border:3px solid var(--edge);border-radius:12px}
+.cg-steps li{padding:.35rem 0 .35rem .3rem}
+.cg-steps li::marker{font-weight:700;color:var(--accent)}
+.cg-foot{display:flex;justify-content:center;padding:1rem 20px 1.5rem}
+.cg-foot .cg-theme{margin:0;background:var(--bg)}
+
+.cg-rate{margin:0;padding:1rem;border:3px solid var(--edge);border-radius:12px;background:var(--paper);min-width:0}
+.cg-rate legend{padding:0 .5rem;font-weight:700}
+.cg-rate>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.5rem,1fr));gap:.75rem}
+.cg-rate label{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.35rem;min-height:5.5rem;padding:.6rem .4rem;border:3px solid var(--edge);border-radius:10px;background:var(--bg);line-height:1.2;cursor:pointer}
+.cg-rate input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.cg-rate label:has(input:checked){background:#1f5f4a;color:#ffffff;font-weight:700}
+.cg-rate label:has(input:focus-visible){outline:5px solid var(--text);outline-offset:4px}
+.cg-rate svg{width:2.6rem;height:2.6rem}
+.cg-stars{display:flex;justify-content:center;gap:.4rem}
+.cg-stars svg{width:3.5rem;height:3.5rem}
+.cg button[aria-disabled="true"]{cursor:default}
+.cg-btn-main[aria-disabled="true"]{background:var(--paper);color:var(--text);border-style:dashed}
+
+@media (hover:hover){.cg-theme:hover,.cg-btn:not([aria-disabled="true"]):hover,.cg-listen:hover strong{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:4px}}
+/* On phones the header keeps the numbers; the game's name stays for screen readers. */
+@media (max-width:37.5rem){
+  .cg-read span,.cg-bar-title h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .cg-bar-title span{display:block}
+  .cg-bar-title span+span{margin:0}
+}

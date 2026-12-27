@@ -1,5 +1,4 @@
-import { useState, useEffect } from "react";
-import { speakText } from "./shared.jsx";
+import { useTheme, ThemeButton, ListenButton } from "./ui.jsx";
 import "./hub.css";
 
 const HUB_TTS=`Welcome to Cognitive Games. This is a suite of brain training games designed for sharp, curious minds of all ages. There are seven games to choose from. Animal Diagnosis Challenge — clinical reasoning with real veterinary cases. Pattern Completion — visual logic puzzles across three levels. Veterinary Word Association — find the term that doesn't belong. What Would You Do — everyday decision-making stories. Memory Pair Match — a card matching memory game. Table Pool — an accessible billiards game where you drag to aim and clear the table. And Bowling — drag to aim, pull back to throw, and knock down all ten pins across a full ten-frame game. Take your time, tap any game to begin, and enjoy.`;
@@ -36,40 +35,9 @@ const RAYS=Array.from({length:12},(_,k)=>{
   return `M0 0L${p(a)}L${p(b)}z`;
 }).join("");
 
-// Follows the device's light/dark setting until the player picks one, then remembers the choice.
-const THEME_KEY="hubTheme",DARK_QUERY="(prefers-color-scheme: dark)";
-function savedTheme(){try{const t=localStorage.getItem(THEME_KEY);return t==="dark"||t==="light"?t:null;}catch{return null;}}
-function useTheme(){
-  const[choice,setChoice]=useState(savedTheme);
-  const[deviceDark,setDeviceDark]=useState(()=>window.matchMedia(DARK_QUERY).matches);
-  useEffect(()=>{
-    const q=window.matchMedia(DARK_QUERY),onChange=e=>setDeviceDark(e.matches);
-    q.addEventListener("change",onChange);
-    return()=>q.removeEventListener("change",onChange);
-  },[]);
-  const theme=choice||(deviceDark?"dark":"light");
-  const toggle=()=>{const next=theme==="dark"?"light":"dark";setChoice(next);try{localStorage.setItem(THEME_KEY,next);}catch{}};
-  return[theme,toggle];
-}
-
-function ListenButton(){
-  const[speaking,setSpeaking]=useState(false);
-  useEffect(()=>()=>window.speechSynthesis?.cancel(),[]);
-  const handle=()=>{
-    if(speaking){window.speechSynthesis.cancel();setSpeaking(false);return;}
-    speakText(HUB_TTS,()=>setSpeaking(true),()=>setSpeaking(false));
-  };
-  return(<button type="button" className="hub-listen" onClick={handle}>
-    <svg aria-hidden="true" viewBox="0 0 24 24">{speaking
-      ?<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>
-      :<><path d="M3 9v6h4l6 5V4L7 9z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.7 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/></>}</svg>
-    <span><strong>{speaking?"Tap to stop":"Tap here first"}</strong><span>{speaking?"Playing the instructions":"Hear how to play"}</span></span>
-  </button>);
-}
-
 export default function Hub({onSelect}){
   const[theme,toggleTheme]=useTheme();
-  return(<main className="hub" data-theme={theme}>
+  return(<main className="cg hub" data-theme={theme}>
     <header className="hub-lid">
       <svg className="hub-rays" aria-hidden="true" viewBox="-500 -330 1000 270" preserveAspectRatio="xMidYMax slice"><path d={RAYS}/></svg>
       <div className="hub-lid-inner">
@@ -79,13 +47,10 @@ export default function Hub({onSelect}){
       </div>
     </header>
     <div className="hub-body">
-      <button type="button" className="hub-theme" onClick={toggleTheme}>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2.5"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
-        {theme==="dark"?"Switch to light colours":"Switch to dark colours"}
-      </button>
-      <ListenButton/>
-      <p className="hub-note">We'll walk you through everything before you start.</p>
-      <h2 className="hub-sr">Choose a game</h2>
+      <ThemeButton theme={theme} onToggle={toggleTheme}/>
+      <ListenButton text={HUB_TTS}/>
+      <p className="cg-note">We'll walk you through everything before you start.</p>
+      <h2 className="cg-sr">Choose a game</h2>
       <ul className="hub-stack">
         {GAMES.map(g=>(<li key={g.id} style={{"--shift":g.shift}}>
           <button type="button" className="hub-box" onClick={()=>onSelect(g.id)} style={{background:g.box,color:g.text}}>
@@ -95,7 +60,7 @@ export default function Hub({onSelect}){
         </li>))}
       </ul>
       <div className="hub-shelf" aria-hidden="true"/>
-      <p className="hub-note">No time limits · Large text · Accessibility first</p>
+      <p className="cg-note">No time limits · Large text · Accessibility first</p>
     </div>
   </main>);
 }
