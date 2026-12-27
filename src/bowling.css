@@ -1,0 +1,19 @@
+.bw{--wall:#e58257;--rays:#ec9a6c;--floor:#1d4e66;--lane:#e2ab69;--boards:#b9793f;--now:#ffe9b0;--now-edge:#a63d2a}
+.bw[data-theme="dark"]{--wall:#6e3425;--rays:#7d3f2d;--floor:#0f2c3a;--lane:#c18e55;--boards:#8f5f33;--now:#1f5f4a;--now-edge:#f3c75a}
+.bw-frames{list-style:none;max-width:58rem;margin:0 auto;padding:.5rem 12px;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px}
+.bw-frames li{display:flex;flex-direction:column;align-items:center;min-width:0;padding:.1rem 0;background:var(--paper);border:2px solid var(--edge);border-radius:6px;line-height:1.2}
+.bw-frames b{font-size:1rem}
+.bw-frames span{min-height:1.2em;white-space:nowrap}
+.bw-frames strong{min-height:1.2em}
+.bw-frames li[aria-current]{background:var(--now);border:4px solid var(--now-edge);padding:0}
+.bw-lane{position:relative;height:clamp(13.5rem,calc(100svh - 25.5rem),44rem);border:solid var(--edge);border-width:4px 0}
+.bw-lane canvas{display:block;width:100%;height:100%;touch-action:none}
+.bw-sign{position:absolute;left:50%;top:58%;transform:translate(-50%,-50%);padding:.4rem min(1.6rem,6vw);background:#fffdf6;color:#a63d2a;border:5px solid #1f2a37;border-radius:14px;font-size:min(3rem,15vw);max-width:94%;white-space:nowrap;font-weight:700;line-height:1.2;pointer-events:none}
+.bw-controls{max-width:44rem;margin:0 auto;padding:.4rem 12px 1.5rem;display:flex;flex-direction:column;gap:.5rem}
+.bw-controls>[role=status]{min-height:2.5em;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:700;line-height:1.25}
+.bw-buttons{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:.6rem}
+.bw-buttons .cg-btn{flex:1 1 5.5rem;min-width:min-content;min-height:4.25rem;padding:.5rem .3rem;font-size:1.3125rem}
+.bw-buttons .cg-btn-main{flex-grow:1.5}
+.bw-controls .cg-theme{margin:0}
+@media (max-width:37.5rem){.bw-frames{grid-template-columns:repeat(5,minmax(0,1fr))}.bw-lane{height:clamp(13.5rem,calc(100svh - 28.3rem),44rem)}}
+@media (max-width:22rem){.bw-buttons .cg-btn{flex-basis:4rem;flex-direction:column;gap:0}}
