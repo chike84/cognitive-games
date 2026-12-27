@@ -25,3 +25,4 @@
 @media (max-width:37.5rem) and (orientation:portrait){
   .pl-table{width:min(100%,calc((100svh - 19rem)*.5575));min-width:min(100%,14.5rem);aspect-ratio:126/226}
 }
+@media (max-width:22rem){.pl-aim .cg-btn{flex-basis:4rem;flex-direction:column;gap:0}}
