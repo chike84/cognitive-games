@@ -33,7 +33,6 @@ export const page={background:BG,minHeight:"100vh",fontFamily:"Georgia,serif",co
 export const center={background:BG,minHeight:"100vh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"32px 24px",fontFamily:"Georgia,serif"};
 export const goldBtn={background:GOLD,color:BG,fontSize:22,fontWeight:"bold",padding:"20px 48px",borderRadius:16,border:"none",cursor:"pointer"};
 export const card={background:"#1e293b",borderRadius:16,padding:"20px 24px",border:"1px solid #334155",marginBottom:16};
-export const StarRow=({count,size=24})=><div style={{display:"flex",gap:3}}>{[1,2,3].map(i=><span key={i} style={{fontSize:size,filter:i<=count?"none":"grayscale(1) opacity(0.2)"}}>⭐</span>)}</div>;
 
 // ── Pixel-art design tokens (additive — used by games opting into the retro/pixel style) ──
 export const PX_INK="#0a0a12",PX_PAPER="#1b1b2f",PX_RED="#e2453c",PX_GREEN="#3ecf5b",PX_BLUE="#4fc3f7";
