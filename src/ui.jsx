@@ -58,7 +58,7 @@ export function GameBar({title,stat,readText,onBack}){
   </header>);
 }
 
-export function GameHome({title,lede,art,tts,steps,startLabel,onStart,onBack,note}){
+export function GameHome({title,lede,art,tts,steps,startLabel,onStart,onBack,note,children}){
   const[theme,toggle]=useTheme();
   return(<main className="cg" data-theme={theme}><div className="cg-home">
     <ThemeButton theme={theme} onToggle={toggle}/>
@@ -68,11 +68,20 @@ export function GameHome({title,lede,art,tts,steps,startLabel,onStart,onBack,not
     <ListenButton text={tts}/>
     <p>We'll walk you through everything before you start.</p>
     <ol className="cg-steps">{steps.map(s=><li key={s}>{s}</li>)}</ol>
+    {children}
     <div className="cg-row"><button type="button" className="cg-btn cg-btn-main" onClick={onStart}>{startLabel}</button><BackButton onBack={onBack}/></div>
     <p>{note}</p>
   </div></main>);
 }
 
+// A pick-one group of settings; options are [value, title, description].
+export function Choice({name,legend,options,value,onChange}){
+  return(<fieldset className="cg-choice"><legend>{legend}</legend>{options.map(([v,title,desc])=>(
+    <label key={v}><input type="radio" name={name} checked={value===v} onChange={()=>onChange(v)}/><span><strong>{title}</strong>{desc}</span></label>
+  ))}</fieldset>);
+}
+
+export const Stars=({count})=><div className="cg-stars" role="img" aria-label={`${count} of 3 stars`}>{[1,2,3].map(i=><Star key={i} on={i<=count}/>)}</div>;
 export const Star=({on})=><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.8l-6.3 3.6 1.5-7.1L1.8 9.4 9 8.6z" fill={on?"#e3a92f":"none"} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeDasharray={on?undefined:"2.5 2"}/></svg>;
 const MOUTHS=["M7 17.500c3-4 7-4 10 0","M7.500 16.500c3-2 6-2 9 0","M7.500 15.500h9","M7.500 14.500c3 2.500 6 2.500 9 0","M6.500 13.500c2 6 9 6 11 0z"];
 const Face=({level})=><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.500" fill="#e3a92f" stroke="#1f2a37" strokeWidth="1.500"/><circle cx="8.500" cy="9.500" r="1.400" fill="#1f2a37"/><circle cx="15.500" cy="9.500" r="1.400" fill="#1f2a37"/><path d={MOUTHS[level]} fill={level===4?"#1f2a37":"none"} stroke="#1f2a37" strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round"/></svg>;

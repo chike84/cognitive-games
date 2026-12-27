@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { postToAirtable, detectPlatform, speakText } from "./shared.jsx";
-import { useTheme, ThemeButton, BackButton, GameBar, GameHome, Star } from "./ui.jsx";
+import { useTheme, ThemeButton, BackButton, GameBar, GameHome, Stars } from "./ui.jsx";
 import "./memory.css";
 
 // ── MEMORY PAIR MATCH ─────────────────────────────────────────────────────────
@@ -75,7 +75,7 @@ export default function MemoryGame({onBack}){
     return(<main className="cg" data-theme={theme}><div className="cg-home">
       <ThemeButton theme={theme} onToggle={toggleTheme}/>
       <h1>All pairs found!</h1>
-      <div className="cg-stars" role="img" aria-label={`${stars} of 3 stars`}>{[1,2,3].map(i=><Star key={i} on={i<=stars}/>)}</div>
+      <Stars count={stars}/>
       <p className="cg-lede">{moves} moves. {stars===3?"Outstanding memory!":stars===2?"Well played!":"Good effort. Practice makes perfect!"}</p>
       <p>Your rank: <strong>{RANKS[Math.min(wins,RANKS.length-1)]}</strong><br/>Games completed: {wins}</p>
       <div className="cg-row"><button type="button" className="cg-btn cg-btn-main" onClick={start}>Play again</button><BackButton onBack={onBack}/></div>

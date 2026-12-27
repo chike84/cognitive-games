@@ -1,7 +1,7 @@
 import { useTheme, ThemeButton, ListenButton } from "./ui.jsx";
 import "./hub.css";
 
-const HUB_TTS=`Welcome to Cognitive Games. This is a suite of brain training games designed for sharp, curious minds of all ages. There are seven games to choose from. Animal Diagnosis Challenge — clinical reasoning with real veterinary cases. Pattern Completion — visual logic puzzles across three levels. Veterinary Word Association — find the term that doesn't belong. What Would You Do — everyday decision-making stories. Memory Pair Match — a card matching memory game. Table Pool — an accessible billiards game where you drag to aim and clear the table. And Bowling — drag to aim, pull back to throw, and knock down all ten pins across a full ten-frame game. Take your time, tap any game to begin, and enjoy.`;
+const HUB_TTS=`Welcome to Cognitive Games. This is a suite of brain training games designed for sharp, curious minds of all ages. There are seven games to choose from. Animal Diagnosis Challenge — clinical reasoning with real veterinary cases. Pattern Completion — visual logic puzzles across three levels. Veterinary Word Association — find the term that doesn't belong. What Would You Do — everyday decision-making stories. Memory Pair Match — a card matching memory game. Table Pool — an accessible billiards game where you line up each shot and clear the table. And Bowling — aim, roll, and knock down all ten pins across a full ten-frame game. Take your time, tap any game to begin, and enjoy.`;
 
 const INK="#1f2a37",MUSTARD="#e0a526",BRICK="#a63d2a",GREEN="#1f5f4a",NAVY="#1d4e66";
 
@@ -26,8 +26,8 @@ const GAMES=[
   {id:"word",     title:"Veterinary Word Association",desc:"Find the clinical term that doesn't belong",      box:"#a63d2a",text:"#ffffff",stripe:"#f3c75a",shift:6},
   {id:"stories",  title:"What Would You Do?",         desc:"Everyday decision-making scenarios",              box:"#1d4e66",text:"#ffffff",stripe:"#e0a526",shift:28},
   {id:"memory",   title:"Memory Pair Match",          desc:"Flip cards and find the matching pairs",          box:"#7fb3a2",text:INK,      stripe:"#a63d2a",shift:10},
-  {id:"pool",     title:"Table Pool",                 desc:"Drag to aim, plan your shot, clear the table",    box:"#4a2f45",text:"#ffffff",stripe:"#e38b6d",shift:24},
-  {id:"bowling",  title:"Bowling",                    desc:"Drag to aim, throw, and knock down all ten pins", box:"#e58257",text:INK,      stripe:"#1f5f4a",shift:0},
+  {id:"pool",     title:"Table Pool",                 desc:"Aim, plan your shot, clear the table",    box:"#4a2f45",text:"#ffffff",stripe:"#e38b6d",shift:24},
+  {id:"bowling",  title:"Bowling",                    desc:"Aim, roll, and knock down all ten pins", box:"#e58257",text:INK,      stripe:"#1f5f4a",shift:0},
 ];
 
 const RAYS=Array.from({length:12},(_,k)=>{

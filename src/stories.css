@@ -1,0 +1,14 @@
+.st{--field:#9cc0cf}
+.st[data-theme="dark"]{--field:#14303c}
+.st{background:var(--field)}
+.st-board{max-width:46rem;width:calc(100% - 20px);margin:1.25rem auto 0;display:flex;flex-direction:column}
+.st-card,.st-panel{padding:.9rem clamp(12px,4vw,32px) 1.25rem;background:var(--paper);border:4px solid var(--edge);border-radius:14px}
+.st-card h2{display:inline-block;margin:0 0 .5rem;padding:.1rem .8rem;background:#1d4e66;color:#ffffff;border-radius:6px;font-size:1.3125rem}
+.st-panel{position:relative;margin-top:1.75rem;display:flex;flex-direction:column;gap:.5rem}
+/* The signpost: a wooden post joins the story to the signs you choose from */
+.st-panel::before{content:"";position:absolute;left:50%;top:-2.2rem;width:26px;height:2.1rem;margin-left:-13px;background:var(--shelf);border:4px solid var(--edge);border-top:0;border-bottom:0;box-sizing:border-box}
+.st-options{position:relative;padding:.4rem 0}
+.st-options::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:26px;margin-left:-13px;background:var(--shelf);border-left:4px solid var(--edge);border-right:4px solid var(--edge);box-sizing:border-box}
+.st-options button{position:relative;border-radius:10px 2.2rem 2.2rem 10px;padding-right:1.6rem}
+.st-options button:nth-child(even){border-radius:2.2rem 10px 10px 2.2rem}
+.st-wisdom{display:block;margin-top:.8rem;padding:.6rem 1rem;border-left:8px solid #e3a92f}
