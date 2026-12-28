@@ -588,3 +588,6 @@ export default function BowlingGame({ onBack }) {
     </main>
   );
 }
+
+// This flat version is the fallback for devices that can't show 3D. The 3D game (Bowling3D.jsx) shares these.
+export { BOWL_BYE, Scoreboard, computeScores, isFrameOver, isFirstBall, needsFreshRack, starsFor, PIN_SHAPE, playRelease, playPinHit, playStrike, playGutter };
