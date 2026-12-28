@@ -588,3 +588,6 @@ export default function BowlingGame({ onBack }) {
     </main>
   );
 }
+
+// Shared with the 3D test (Bowling3D.jsx).
+export { Scoreboard, computeScores, isFrameOver, isFirstBall, needsFreshRack, starsFor, PIN_SHAPE, playRelease, playPinHit, playStrike, playGutter };
