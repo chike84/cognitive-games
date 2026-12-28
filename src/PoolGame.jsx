@@ -22,6 +22,7 @@ const placeFor = (upright, along, across = 0) => upright ? { x: TABLE_W / 2 + al
 const UPRIGHT_QUERY = "(max-width:37.5rem) and (orientation:portrait)";
 const AIM_STEP = Math.PI / 180;
 const POWERS = [["soft", "Soft", 0.8], ["medium", "Medium", 1.1], ["hard", "Hard", 1.4]];
+const CUE_PULL_TIME = 0.32, CUE_HIT_TIME = 0.42, CUE_REST_TIME = 0.3, DROP_TIME = 0.45; // seconds, for the 3D cue and pockets
 const DRAG_POWER = 1.4; // a full pull hits as hard as the Hard button
 const POCKETS = [
   { x: 0, y: 0 }, { x: TABLE_W, y: 0 }, { x: 0, y: TABLE_H }, { x: TABLE_W, y: TABLE_H },
@@ -219,7 +220,7 @@ function stepPhysics(balls, dt, pocketR, frictionRate) {
   const sunk = [];
   for (const b of balls) {
     for (const p of POCKETS) {
-      if (Math.hypot(b.x - p.x, b.y - p.y) < pocketR) { sunk.push(b); events.push({ type: "pocket", num: b.num, isCue: b.isCue }); break; }
+      if (Math.hypot(b.x - p.x, b.y - p.y) < pocketR) { sunk.push(b); events.push({ type: "pocket", num: b.num, isCue: b.isCue, ball: b, pocket: p }); break; }
     }
   }
   const sunkIds = new Set(sunk.map(b => b.id));
@@ -379,19 +380,24 @@ function circle(ctx, x, y, r, fill, stroke, lineWidth) {
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
 }
-function drawBall(ctx, x, y, r, b, isTarget) {
+// `solid` is false when the 3D view underneath has already drawn the ball itself.
+function drawBall(ctx, x, y, r, b, isTarget, solid) {
   // The ball to aim for gets a thick ring with a gap, so it stands out by shape as well as colour.
   if (isTarget) circle(ctx, x, y, r * 1.5, null, MUSTARD, Math.max(3, r * 0.26));
-  circle(ctx, x, y, r, b.isCue ? CREAM : b.color, CREAM, Math.max(1.5, r * 0.12));
-  circle(ctx, x, y, r * 0.93, null, INK, Math.max(1.5, r * 0.14));
+  if (solid) {
+    circle(ctx, x, y, r, b.isCue ? CREAM : b.color, CREAM, Math.max(1.5, r * 0.12));
+    circle(ctx, x, y, r * 0.93, null, INK, Math.max(1.5, r * 0.14));
+  }
+  if (!solid) circle(ctx, x - r * 0.52, y - r * 0.55, r * 0.13, "rgba(255,255,255,.9)"); // shine
   if (b.isCue) return;
-  circle(ctx, x, y, r * 0.66, CREAM);
-  ctx.fillStyle = INK; ctx.font = `700 ${r * 1.25}px "Atkinson Hyperlegible", Verdana, sans-serif`;
+  circle(ctx, x, y, r * (solid ? 0.66 : 0.6), CREAM);
+  ctx.fillStyle = INK; ctx.font = `700 ${r * (solid ? 1.25 : 1.18)}px "Atkinson Hyperlegible", Verdana, sans-serif`;
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(b.num), x, y + r * 0.07);
 }
 
 // ── COMPONENT ─────────────────────────────────────────────────────────────────
-export default function PoolGame({ onBack }) {
+// createScene draws the table in 3D (see pool3d/scene.js). Without it, the table is drawn flat.
+export default function PoolGame({ onBack, createScene }) {
   const [screen, setScreen] = useState("home");
   const [difficulty, setDifficulty] = useState("easy");
   const [targetNum, setTargetNum] = useState(1);
@@ -413,6 +419,9 @@ export default function PoolGame({ onBack }) {
   const [theme, toggleTheme] = useTheme();
 
   const canvasRef = useRef(null), powerMeterRef = useRef(null);
+  const sceneCanvasRef = useRef(null), sceneRef = useRef(null);
+  const strikeRef = useRef(null); // the 3D cue being drawn back and swung: { aim, hit, time, done }
+  const dropsRef = useRef([]); // balls falling into pockets in the 3D view
   const ballsRef = useRef([]);
   const aimRef = useRef({ active: false, pointerId: null });
   const aimStateRef = useRef(null); // a drag in progress, or the opponent lining up
@@ -443,21 +452,35 @@ export default function PoolGame({ onBack }) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const { tableToScreen, unit } = getProjection(w, h);
-
-    // The rail is the canvas's own CSS background; this is the felt inside it.
-    const a = tableToScreen(0, 0), b = tableToScreen(TABLE_W, TABLE_H);
-    const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), tw = Math.abs(b.x - a.x), th = Math.abs(b.y - a.y);
-    ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--felt"); ctx.fillRect(x0, y0, tw, th);
-    ctx.strokeStyle = INK; ctx.lineWidth = Math.max(3, unit * 1.4); ctx.strokeRect(x0, y0, tw, th);
-
     const pocketR = POCKET_R_BASE * DIFFICULTIES[difficulty].pocketMult * unit;
-    for (const p of POCKETS) {
-      const sp = tableToScreen(p.x, p.y);
-      circle(ctx, sp.x, sp.y, pocketR, "#0d1218", CREAM, Math.max(2, unit));
-    }
-
     const balls = ballsRef.current, cue = balls.find(q => q.isCue);
     const aim = animatingRef.current ? null : aimStateRef.current || (playersTurn() ? buttonAim() : null);
+    const scene = sceneRef.current;
+    if (scene) {
+      const css = getComputedStyle(canvas), strike = strikeRef.current;
+      let stick = null;
+      if (strike) {
+        // Draw back smoothly, swing through, then rest a moment where the ball was.
+        const far = 3 + 13 * Math.min(1, strike.aim.power), t = strike.time, from = strike.gap;
+        const gap = t < CUE_PULL_TIME ? from + (far - from) * Math.sin(t / CUE_PULL_TIME * Math.PI / 2) : Math.max(0, far * (1 - (t - CUE_PULL_TIME) / (CUE_HIT_TIME - CUE_PULL_TIME)));
+        stick = { x: strike.x, y: strike.y, dirX: strike.aim.dirX, dirY: strike.aim.dirY, gap };
+      } else if (aim && cue) stick = { x: cue.x, y: cue.y, dirX: aim.dirX, dirY: aim.dirY, gap: restingGap() };
+      scene.render({ balls, drops: dropsRef.current, stick, pocketR: pocketR / unit, unit, upright: h > w, colors: { felt: css.getPropertyValue("--felt").trim(), wood: css.getPropertyValue("--board").trim() } });
+    }
+
+    if (!scene) {
+      // The rail is the canvas's own CSS background; this is the felt inside it.
+      const a = tableToScreen(0, 0), b = tableToScreen(TABLE_W, TABLE_H);
+      const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), tw = Math.abs(b.x - a.x), th = Math.abs(b.y - a.y);
+      ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--felt"); ctx.fillRect(x0, y0, tw, th);
+      ctx.strokeStyle = INK; ctx.lineWidth = Math.max(3, unit * 1.4); ctx.strokeRect(x0, y0, tw, th);
+
+      for (const p of POCKETS) {
+        const sp = tableToScreen(p.x, p.y);
+        circle(ctx, sp.x, sp.y, pocketR, "#0d1218", CREAM, Math.max(2, unit));
+      }
+    }
+
     if (aim && cue) {
       const end = computeAimEndpoint(cue.x, cue.y, aim.dirX, aim.dirY, balls);
       const line = (from, to, color, width, dash = []) => {
@@ -470,17 +493,18 @@ export default function PoolGame({ onBack }) {
         ctx.setLineDash([]);
       };
       const width = Math.max(3, unit * 1.2);
-      line(cue, end, "#ffffff", width, [unit * 4, unit * 4.5]);
+      const start = scene ? { x: cue.x + aim.dirX * BALL_R, y: cue.y + aim.dirY * BALL_R } : cue; // the 3D ball is underneath, so start at its edge
+      if (!scene || Math.hypot(end.x - cue.x, end.y - cue.y) > BALL_R) line(start, end, "#ffffff", width, [unit * 4, unit * 4.5]);
       if (end.hit) {
         const dx = end.hit.x - end.x, dy = end.hit.y - end.y, d = Math.hypot(dx, dy) || 1;
-        line(end.hit, { x: end.hit.x + dx / d * 22, y: end.hit.y + dy / d * 22 }, MUSTARD, width);
+        line(scene ? { x: end.hit.x + dx / d * BALL_R, y: end.hit.y + dy / d * BALL_R } : end.hit, { x: end.hit.x + dx / d * 22, y: end.hit.y + dy / d * 22 }, MUSTARD, width);
       }
       const ghost = tableToScreen(end.x, end.y);
       circle(ctx, ghost.x, ghost.y, BALL_R * unit, null, "#ffffff", Math.max(2, unit * 0.7));
     }
     for (const q of balls) {
       const sp = tableToScreen(q.x, q.y);
-      drawBall(ctx, sp.x, sp.y, q.r * unit, q, q.num === targetRef.current && !q.isCue);
+      drawBall(ctx, sp.x, sp.y, q.r * unit, q, q.num === targetRef.current && !q.isCue, !scene);
     }
 
     const meter = powerMeterRef.current;
@@ -494,6 +518,19 @@ export default function PoolGame({ onBack }) {
   function aimAtTarget() {
     const cue = ballsRef.current.find(b => b.isCue), target = ballsRef.current.find(b => b.num === targetRef.current && !b.isCue);
     if (cue && target) buttonAngleRef.current = Math.atan2(target.y - cue.y, target.x - cue.x);
+  }
+  // How far the 3D cue sits behind the ball: further back the harder you pull.
+  function restingGap() { return 1.5 + (aimStateRef.current ? 13 * Math.min(1, aimStateRef.current.power) : 0); }
+  // In 3D the cue swings first and `hit` runs as it lands; otherwise the ball is hit straight away.
+  function takeShot(aim, hit) {
+    shotEventsRef.current = [];
+    const cue = ballsRef.current.find(b => b.isCue);
+    if (sceneRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      getCtx(); // phones only allow sound that starts from a tap, so wake it now
+      strikeRef.current = { aim, hit, x: cue.x, y: cue.y, gap: restingGap(), time: 0, done: false };
+    } else hit();
+    aimStateRef.current = null;
+    startAnimation();
   }
   function nudgeAim(steps) {
     if (!playersTurn()) return;
@@ -529,7 +566,7 @@ export default function PoolGame({ onBack }) {
     // Stop anything still rolling, or a finished game about to change screens, from landing in the new game.
     clearAITimeouts();
     if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
-    animatingRef.current = false; setMoving(false);
+    animatingRef.current = false; setMoving(false); strikeRef.current = null; dropsRef.current = [];
     aimRef.current.active = false; aimStateRef.current = null; stopHum();
     const diff = DIFFICULTIES[diffKey];
     uprightRef.current = window.matchMedia(UPRIGHT_QUERY).matches;
@@ -579,22 +616,22 @@ export default function PoolGame({ onBack }) {
     if (!aimRef.current.active || aimRef.current.pointerId !== e.pointerId) return;
     aimRef.current.active = false;
     stopHum();
-    const aim = aimStateRef.current; aimStateRef.current = null;
-    if (!aim || aim.pullDist < MIN_PULL_TO_FIRE) { draw(); return; }
+    const aim = aimStateRef.current;
+    if (!aim || aim.pullDist < MIN_PULL_TO_FIRE) { aimStateRef.current = null; draw(); return; }
     shoot({ ...aim, power: aim.power * DRAG_POWER });
   }
   function shoot(aim) {
     const cue = ballsRef.current.find(b => b.isCue); if (!cue) return;
     const speed = aim.power * MAX_SHOT_SPEED;
-    cue.vx = aim.dirX * speed; cue.vy = aim.dirY * speed;
     const vOffset = strikeV === "top" ? 1 : strikeV === "bottom" ? -1 : 0;
     const hOffset = strikeH === "right" ? 1 : strikeH === "left" ? -1 : 0;
-    cue.spinTop = vOffset * speed * SPIN_TOP_FACTOR;
-    cue.spinSide = hOffset * speed * SPIN_SIDE_FACTOR;
-    playCueStrike(Math.min(1, aim.power));
     shotsCountRef.current += 1; setShots(shotsCountRef.current);
-    shotEventsRef.current = [];
-    startAnimation();
+    takeShot(aim, () => {
+      cue.vx = aim.dirX * speed; cue.vy = aim.dirY * speed;
+      cue.spinTop = vOffset * speed * SPIN_TOP_FACTOR;
+      cue.spinSide = hOffset * speed * SPIN_SIDE_FACTOR;
+      playCueStrike(Math.min(1, aim.power));
+    });
   }
   function pointerCancel(e) {
     if (!aimRef.current.active || aimRef.current.pointerId !== e.pointerId) return;
@@ -608,21 +645,41 @@ export default function PoolGame({ onBack }) {
   }
   function loop(ts) {
     if (lastTsRef.current == null) lastTsRef.current = ts;
-    const dt = Math.min((ts - lastTsRef.current) / 1000, 0.032);
+    const dt = Math.min((ts - lastTsRef.current) / 1000, 0.13);
     lastTsRef.current = ts;
+    const strike = strikeRef.current;
+    if (strike) {
+      strike.time += dt;
+      if (strike.time < CUE_HIT_TIME) { draw(); rafIdRef.current = requestAnimationFrame(loop); return; }
+      if (!strike.done) { strike.done = true; strike.hit(); }
+      if (strike.time > CUE_HIT_TIME + CUE_REST_TIME) strikeRef.current = null;
+    }
     const diff = DIFFICULTIES[difficulty];
     const pocketR = POCKET_R_BASE * diff.pocketMult;
     const frictionRate = FRICTION_BASE * diff.frictionMult;
-    const { events, live } = stepPhysics(ballsRef.current, dt, pocketR, frictionRate);
-    ballsRef.current = live;
+    // Several small steps when a device draws slowly, so the balls still move at their proper speed.
+    const events = [], steps = Math.max(1, Math.ceil(dt / 0.032));
+    for (let i = 0; i < steps; i++) {
+      const step = stepPhysics(ballsRef.current, dt / steps, pocketR, frictionRate);
+      ballsRef.current = step.live; events.push(...step.events);
+    }
+    const live = ballsRef.current;
     shotEventsRef.current.push(...events);
     for (const ev of events) {
       if (ev.type === "collision") playCollision(ev.num, ev.impactSpeed);
       else if (ev.type === "cushion") playCushion(ev.speed);
-      else if (ev.type === "pocket") playPocketSink(ev.num);
+      else if (ev.type === "pocket") {
+        playPocketSink(ev.num);
+        if (sceneRef.current) dropsRef.current.push({ ...ev.ball, pocket: ev.pocket, t: 0 });
+      }
     }
+    for (const d of dropsRef.current) {
+      d.t += dt / DROP_TIME;
+      d.x += (d.pocket.x - d.x) * Math.min(1, dt * 9); d.y += (d.pocket.y - d.y) * Math.min(1, dt * 9);
+    }
+    dropsRef.current = dropsRef.current.filter(d => d.t < 1);
     draw();
-    const stillMoving = live.some(b => b.vx !== 0 || b.vy !== 0);
+    const stillMoving = live.some(b => b.vx !== 0 || b.vy !== 0) || dropsRef.current.length > 0 || strikeRef.current;
     if (stillMoving) { rafIdRef.current = requestAnimationFrame(loop); }
     else { animatingRef.current = false; setMoving(false); finalizeShot(shotEventsRef.current); shotEventsRef.current = []; }
   }
@@ -642,15 +699,14 @@ export default function PoolGame({ onBack }) {
   }
 
   function fireAIShot(shot) {
-    aimStateRef.current = null;
     const cue = ballsRef.current.find(b => b.isCue); if (!cue) return;
     const speed = shot.power * MAX_SHOT_SPEED;
-    cue.vx = shot.dirX * speed; cue.vy = shot.dirY * speed;
-    cue.spinTop = 0; cue.spinSide = 0;
-    playCueStrike(shot.power);
     shotsCountRef.current += 1; setShots(shotsCountRef.current);
-    shotEventsRef.current = [];
-    startAnimation();
+    takeShot(shot, () => {
+      cue.vx = shot.dirX * speed; cue.vy = shot.dirY * speed;
+      cue.spinTop = 0; cue.spinSide = 0;
+      playCueStrike(shot.power);
+    });
   }
 
   function finalizeShot(events) {
@@ -752,8 +808,18 @@ export default function PoolGame({ onBack }) {
   }
 
   useEffect(() => {
+    if (screen !== "game" || !createScene) return;
+    const canvas = sceneCanvasRef.current;
+    try { sceneRef.current = createScene(canvas, { width: TABLE_W, height: TABLE_H, pockets: POCKETS, ballR: BALL_R }); }
+    catch (error) { console.error("3D table:", error); return; } // carry on with the flat table
+    sceneRef.current.resize();
+    const redraw = () => draw(); // phones can drop the picture while the app is in the background
+    canvas.addEventListener("webglcontextrestored", redraw);
+    return () => { canvas.removeEventListener("webglcontextrestored", redraw); sceneRef.current.dispose(); sceneRef.current = null; };
+  }, [screen]);
+  useEffect(() => {
     if (screen !== "game") return;
-    const handleResize = () => draw();
+    const handleResize = () => { sceneRef.current?.resize(); draw(); };
     window.addEventListener("resize", handleResize);
     draw();
     return () => window.removeEventListener("resize", handleResize);
@@ -807,6 +873,7 @@ export default function PoolGame({ onBack }) {
       <div className="pl-area">
         <p className="pl-status" role="status">{status}</p>
         <div className="pl-table">
+          {createScene && <canvas ref={sceneCanvasRef} className="pl-scene" aria-hidden="true" />}
           <canvas ref={canvasRef} role="img" aria-label="Pool table" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerCancel} />
           <div ref={powerMeterRef} className="pl-meter" aria-hidden="true"><div /></div>
         </div>
