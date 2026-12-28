@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from "react";
-import { BG, GOLD, LIGHT, page, center, goldBtn, card, StarRow, AudioButton, FeedbackScreen, postToAirtable, speakText, detectPlatform } from "./shared.jsx";
+import { postToAirtable, speakText, detectPlatform } from "./shared.jsx";
+import { useTheme, ThemeButton, GameBar, GameHome, Choice, Feedback, Stars } from "./ui.jsx";
+import "./pool.css";
 
 // ── TABLE / PHYSICS CONSTANTS ────────────────────────────────────────────────
 const TABLE_W = 200, TABLE_H = 100;
 const BALL_R = 4.6, POCKET_R_BASE = 7.5;
-const FAR_SCALE = 0.8, NEAR_SCALE = 1.0;
+const RAIL = 13; // wooden rail around the playing surface
 const MAX_PULL = 55, MAX_SHOT_SPEED = 150, MIN_PULL_TO_FIRE = 4;
 const FRICTION_BASE = 1.05, MIN_SPEED = 3;
 const REST_CUSHION = 0.75, REST_BALL = 0.9;
@@ -13,7 +15,15 @@ const REST_CUSHION = 0.75, REST_BALL = 0.9;
 const SLIDE_FRICTION = 90, ROLL_FRICTION = 16;
 const SPIN_SIDE_DECAY = 0.65, CURVE_FACTOR = 0.011, CUSHION_SPIN_KICK = 0.06, THROW_FACTOR = 0.16;
 const SPIN_TOP_FACTOR = 0.68, SPIN_SIDE_FACTOR = 0.42;
-const CUE_START = { x: TABLE_W / 2, y: 78 };
+// The rack and cue ball sit either side of the table's centre. On phones the table is drawn upright,
+// so they line up along its length instead of across it; the distance between them stays the same.
+const CUE_OFFSET = 28, RACK_OFFSET = -24;
+const placeFor = (upright, along, across = 0) => upright ? { x: TABLE_W / 2 + along, y: TABLE_H / 2 - across } : { x: TABLE_W / 2 + across, y: TABLE_H / 2 + along };
+const UPRIGHT_QUERY = "(max-width:37.5rem) and (orientation:portrait)";
+const AIM_STEP = Math.PI / 180;
+const POWERS = [["soft", "Soft", 0.8], ["medium", "Medium", 1.1], ["hard", "Hard", 1.4]];
+const CUE_PULL_TIME = 0.32, CUE_HIT_TIME = 0.42, CUE_REST_TIME = 0.3, DROP_TIME = 0.45; // seconds, for the 3D cue and pockets
+const DRAG_POWER = 1.4; // a full pull hits as hard as the Hard button
 const POCKETS = [
   { x: 0, y: 0 }, { x: TABLE_W, y: 0 }, { x: 0, y: TABLE_H }, { x: TABLE_W, y: TABLE_H },
   { x: TABLE_W / 2, y: 0 }, { x: TABLE_W / 2, y: TABLE_H },
@@ -34,68 +44,51 @@ const AI_DIFFICULTIES = {
   hard:         { label: "Hard",         aimErrorDeg: 1.5, powerNoise: 0.06, bestShotChance: 0.95, desc: "Rarely misses a good shot — a real challenge" },
 };
 
-// Colorblind-safe, high-contrast "neon" ball styling — numeral + solid/stripe is the primary identifier, hue is secondary.
-const BALL_STYLES = [
-  { color: "#FF5A36", stripe: false }, // 1
-  { color: "#00E5FF", stripe: true  }, // 2
-  { color: "#FF2DD1", stripe: false }, // 3
-  { color: "#F5E94A", stripe: true  }, // 4
-  { color: "#39FF6A", stripe: false }, // 5
-  { color: "#4DA6FF", stripe: true  }, // 6
-  { color: "#FF9F1C", stripe: false }, // 7
-  { color: GOLD,       stripe: true  }, // 8
-  { color: "#E066B3", stripe: false }, // 9
-];
+// The number is the main identifier; colour is secondary.
+const BALL_COLORS = ["#e58257", "#5b93ad", "#c43a34", "#e3a92f", "#7fb3a2", "#8a55b0", "#a86a35", "#2b3340", "#d98cb3"];
 
-const POOL_TTS = `Welcome to Table Pool. Drag your finger anywhere on the table, pull back from the cue ball, and let go to take your shot — the further you pull back, the harder you'll hit. A thick line shows exactly where the ball will go, and a rising tone helps you line up a pocket by ear. If you'd rather play without that, there's an audio guide toggle below to turn it off any time. Once you're in a game, you'll also see spin buttons below the table — tap Follow or Draw to make the cue ball roll forward or pull back after it hits another ball, or Left or Right to curve its path. Leave them on Center for a plain, straightforward shot. Sink the balls in order, starting with number one. There's no clock, and no penalty for missing — take all the time you need. You can also play solo or against an opponent — if you choose an opponent, you'll take turns: sinking your ball keeps your turn, missing passes it over, and whoever sinks the very last ball wins. Choose your options below, then tap Start Game when you're ready.`;
+const POOL_TTS = `Welcome to Table Pool. A thick line shows where the white cue ball will go, and a short line shows where the ball it hits will go next. Tap the Left and Right buttons to turn your aim, choose how hard to hit, then tap Shoot. If you'd rather, drag your finger on the table instead: pull back from the cue ball and let go — the further you pull back, the harder you'll hit. A rising tone helps you line up a pocket by ear, and you can turn that audio guide off any time. There are also optional spin settings under the table. You can leave those alone for a plain, straightforward shot. Sink the balls in order, starting with number one. There's no clock, and no penalty for missing — take all the time you need. You can also play solo or against an opponent — if you choose an opponent, you'll take turns: sinking your ball keeps your turn, missing passes it over, and whoever sinks the very last ball wins. Choose your options below, then tap Start Game when you're ready.`;
 const POOL_BYE = `Well played — the table's clear. That's real spatial thinking and planning, shot after shot. Come back whenever you'd like another game.`;
 const POOL_BYE_WIN = `Great match — you win! That's real shot-making under pressure. Come back whenever you'd like a rematch.`;
 const POOL_BYE_LOSE = `Good match — the opponent takes this one. Every game sharpens your eye. Come back whenever you're ready to try again.`;
 
-// ── PROJECTION (elevated overhead view) ──────────────────────────────────────
+// ── PROJECTION (seen from directly above; turned a quarter when the drawing area is upright) ──
 function getProjection(w, h) {
-  const marginX = w * 0.07, marginTop = h * 0.09, marginBottom = h * 0.09;
-  const playableW = w - 2 * marginX, playableH = h - marginTop - marginBottom;
-  const unitScaleX = playableW / TABLE_W / NEAR_SCALE;
-  const scaleAt = y => FAR_SCALE + (NEAR_SCALE - FAR_SCALE) * (y / TABLE_H);
-  const tableToScreen = (x, y) => {
-    const s = scaleAt(y);
-    return { x: w / 2 + (x - TABLE_W / 2) * unitScaleX * s, y: marginTop + (y / TABLE_H) * playableH };
-  };
+  const upright = h > w, across = upright ? TABLE_H : TABLE_W, down = upright ? TABLE_W : TABLE_H;
+  const unit = Math.min(w / (across + 2 * RAIL), h / (down + 2 * RAIL));
+  const left = (w - across * unit) / 2, top = (h - down * unit) / 2;
+  const tableToScreen = (x, y) => upright ? { x: left + (TABLE_H - y) * unit, y: top + x * unit } : { x: left + x * unit, y: top + y * unit };
   const screenToTable = (sx, sy) => {
-    const t = (sy - marginTop) / playableH;
-    const y = t * TABLE_H;
-    const s = scaleAt(y);
-    const x = TABLE_W / 2 + (sx - w / 2) / (unitScaleX * s);
-    return { x, y };
+    const a = (sx - left) / unit, b = (sy - top) / unit;
+    return upright ? { x: b, y: TABLE_H - a } : { x: a, y: b };
   };
-  return { tableToScreen, screenToTable, scaleAt, unitScaleX };
+  return { tableToScreen, screenToTable, unit };
 }
 
 // ── RACK / GEOMETRY ───────────────────────────────────────────────────────────
-function makeRack(count) {
-  const balls = []; const spacing = BALL_R * 2.05; const apexY = 26; const cx = TABLE_W / 2;
+function makeRack(count, upright) {
+  const balls = []; const spacing = BALL_R * 2.05;
   let n = 1, row = 0;
   outer: while (n <= count) {
-    const inRow = row + 1, rowY = apexY + row * spacing * 0.87;
+    const inRow = row + 1;
     for (let i = 0; i < inRow; i++) {
       if (n > count) break outer;
-      const style = BALL_STYLES[(n - 1) % BALL_STYLES.length];
-      balls.push({ id: `b${n}`, isCue: false, num: n, x: cx + (i - row / 2) * spacing, y: rowY, vx: 0, vy: 0, spinTop: 0, spinSide: 0, r: BALL_R, color: style.color, stripe: style.stripe });
+      const at = placeFor(upright, RACK_OFFSET + row * spacing * 0.87, (i - row / 2) * spacing);
+      balls.push({ id: `b${n}`, isCue: false, num: n, ...at, vx: 0, vy: 0, spinTop: 0, spinSide: 0, r: BALL_R, color: BALL_COLORS[n - 1] });
       n++;
     }
     row++;
   }
   return balls;
 }
-function makeCue() { return { id: "cue", isCue: true, num: 0, x: CUE_START.x, y: CUE_START.y, vx: 0, vy: 0, spinTop: 0, spinSide: 0, r: BALL_R }; }
+function makeCue(upright) { return { id: "cue", isCue: true, num: 0, ...placeFor(upright, CUE_OFFSET), vx: 0, vy: 0, spinTop: 0, spinSide: 0, r: BALL_R }; }
 
 function computeAimEndpoint(cueX, cueY, dirX, dirY, balls) {
   const margin = BALL_R;
   let tX = Infinity, tY = Infinity;
   if (dirX > 0) tX = (TABLE_W - margin - cueX) / dirX; else if (dirX < 0) tX = (margin - cueX) / dirX;
   if (dirY > 0) tY = (TABLE_H - margin - cueY) / dirY; else if (dirY < 0) tY = (margin - cueY) / dirY;
-  let best = Math.min(tX, tY);
+  let best = Math.min(tX, tY), hit = null;
   for (const b of balls) {
     if (b.isCue) continue;
     const ox = cueX - b.x, oy = cueY - b.y;
@@ -104,11 +97,11 @@ function computeAimEndpoint(cueX, cueY, dirX, dirY, balls) {
     const disc = bcoef * bcoef - 4 * ccoef;
     if (disc >= 0) {
       const t = (-bcoef - Math.sqrt(disc)) / 2;
-      if (t > 0.01 && t < best) best = t;
+      if (t > 0.01 && t < best) { best = t; hit = b; }
     }
   }
   if (!isFinite(best) || best < 0) best = 0;
-  return { x: cueX + dirX * best, y: cueY + dirY * best };
+  return { x: cueX + dirX * best, y: cueY + dirY * best, hit };
 }
 
 // ── AI OPPONENT ────────────────────────────────────────────────────────────────
@@ -227,7 +220,7 @@ function stepPhysics(balls, dt, pocketR, frictionRate) {
   const sunk = [];
   for (const b of balls) {
     for (const p of POCKETS) {
-      if (Math.hypot(b.x - p.x, b.y - p.y) < pocketR) { sunk.push(b); events.push({ type: "pocket", num: b.num, isCue: b.isCue }); break; }
+      if (Math.hypot(b.x - p.x, b.y - p.y) < pocketR) { sunk.push(b); events.push({ type: "pocket", num: b.num, isCue: b.isCue, ball: b, pocket: p }); break; }
     }
   }
   const sunkIds = new Set(sunk.map(b => b.id));
@@ -381,37 +374,30 @@ function humFreqForAim(cueX, cueY, dirX, dirY) {
 }
 
 // ── CANVAS DRAWING ────────────────────────────────────────────────────────────
-function drawBall(ctx, x, y, r, b) {
-  ctx.save();
-  ctx.shadowColor = b.isCue ? "#ffffff" : b.color; ctx.shadowBlur = r * 0.9;
+const INK = "#1f2a37", CREAM = "#fffdf6", MUSTARD = "#f3c75a";
+function circle(ctx, x, y, r, fill, stroke, lineWidth) {
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = b.isCue ? "#f5faff" : b.color; ctx.fill();
-  ctx.shadowBlur = 0;
-  if (!b.isCue && b.stripe) {
-    ctx.save();
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = "#ffffff"; ctx.fillRect(x - r, y - r * 0.34, r * 2, r * 0.68);
-    ctx.restore();
-  }
-  ctx.lineWidth = Math.max(1.5, r * 0.14); ctx.strokeStyle = "#0b0f14"; ctx.stroke();
-  if (!b.isCue) {
-    ctx.beginPath(); ctx.arc(x, y, r * 0.48, 0, Math.PI * 2); ctx.fillStyle = "#ffffff"; ctx.fill();
-    ctx.lineWidth = Math.max(1, r * 0.06); ctx.strokeStyle = "#0b0f14"; ctx.stroke();
-    ctx.fillStyle = "#0b0f14"; ctx.font = `bold ${Math.max(9, r * 0.75)}px Georgia, serif`;
-    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(b.num), x, y + r * 0.02);
-  }
-  ctx.restore();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
 }
-
-function SpinButton({ active, onClick, icon, label }) {
-  return (<button onClick={onClick} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, width: 66, padding: "10px 4px", fontSize: 22, borderRadius: 12, background: active ? GOLD : "#1e293b", color: active ? BG : "#e2e8f0", border: `2px solid ${active ? GOLD : "#334155"}`, cursor: "pointer" }}>
-    <span>{icon}</span>
-    <span style={{ fontSize: 11, fontWeight: "bold" }}>{label}</span>
-  </button>);
+// `solid` is false when the 3D view underneath has already drawn the ball itself.
+function drawBall(ctx, x, y, r, b, isTarget, solid) {
+  // The ball to aim for gets a thick ring with a gap, so it stands out by shape as well as colour.
+  if (isTarget) circle(ctx, x, y, r * 1.5, null, MUSTARD, Math.max(3, r * 0.26));
+  if (solid) {
+    circle(ctx, x, y, r, b.isCue ? CREAM : b.color, CREAM, Math.max(1.5, r * 0.12));
+    circle(ctx, x, y, r * 0.93, null, INK, Math.max(1.5, r * 0.14));
+  }
+  if (!solid) circle(ctx, x - r * 0.52, y - r * 0.55, r * 0.13, "rgba(255,255,255,.9)"); // shine
+  if (b.isCue) return;
+  circle(ctx, x, y, r * (solid ? 0.66 : 0.6), CREAM);
+  ctx.fillStyle = INK; ctx.font = `700 ${r * (solid ? 1.25 : 1.18)}px "Atkinson Hyperlegible", Verdana, sans-serif`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(b.num), x, y + r * 0.07);
 }
 
 // ── COMPONENT ─────────────────────────────────────────────────────────────────
-export default function PoolGame({ onBack }) {
+// createScene draws the table in 3D (see pool3d/scene.js). Without it, the table is drawn flat.
+export default function PoolGame({ onBack, createScene }) {
   const [screen, setScreen] = useState("home");
   const [difficulty, setDifficulty] = useState("easy");
   const [targetNum, setTargetNum] = useState(1);
@@ -427,11 +413,21 @@ export default function PoolGame({ onBack }) {
   const [mode, setMode] = useState("solo");
   const [aiDifficulty, setAiDifficulty] = useState("beginner");
   const [turn, setTurn] = useState("player");
+  const [moving, setMoving] = useState(false);
+  const [powerKey, setPowerKey] = useState("medium");
+  const [result, setResult] = useState(null);
+  const [theme, toggleTheme] = useTheme();
 
-  const canvasRef = useRef(null), hudRef = useRef(null), powerMeterRef = useRef(null);
+  const canvasRef = useRef(null), powerMeterRef = useRef(null);
+  const sceneCanvasRef = useRef(null), sceneRef = useRef(null);
+  const strikeRef = useRef(null); // the 3D cue being drawn back and swung: { aim, hit, time, done }
+  const dropsRef = useRef([]); // balls falling into pockets in the 3D view
   const ballsRef = useRef([]);
   const aimRef = useRef({ active: false, pointerId: null });
-  const aimStateRef = useRef(null);
+  const aimStateRef = useRef(null); // a drag in progress, or the opponent lining up
+  const buttonAngleRef = useRef(-Math.PI / 2); // aim set with the Left / Right buttons
+  const holdRef = useRef({ timer: null, repeated: false });
+  const uprightRef = useRef(false);
   const animatingRef = useRef(false), roundOverRef = useRef(false);
   const rafIdRef = useRef(null), lastTsRef = useRef(null);
   const shotEventsRef = useRef([]);
@@ -442,77 +438,123 @@ export default function PoolGame({ onBack }) {
 
   const ballCount = DIFFICULTIES[difficulty].count;
 
+  const playersTurn = () => !animatingRef.current && !roundOverRef.current && (mode !== "vsAI" || turnRef.current === "player");
+  const buttonAim = () => ({ dirX: Math.cos(buttonAngleRef.current), dirY: Math.sin(buttonAngleRef.current) });
+
   function draw() {
     const canvas = canvasRef.current; if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (w === 0 || h === 0) return;
     const ctx = canvas.getContext("2d");
     const dpr = window.devicePixelRatio || 1;
-    const targetW = Math.round(rect.width * dpr), targetH = Math.round(rect.height * dpr);
+    const targetW = Math.round(w * dpr), targetH = Math.round(h * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) { canvas.width = targetW; canvas.height = targetH; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const w = rect.width, h = rect.height;
     ctx.clearRect(0, 0, w, h);
-    const proj = getProjection(w, h);
-    const { tableToScreen, scaleAt, unitScaleX } = proj;
-
-    const corners = [[0, 0], [TABLE_W, 0], [TABLE_W, TABLE_H], [0, TABLE_H]].map(([x, y]) => tableToScreen(x, y));
-    ctx.beginPath(); ctx.moveTo(corners[0].x, corners[0].y);
-    for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y);
-    ctx.closePath(); ctx.fillStyle = "#000000"; ctx.fill();
-    ctx.lineWidth = Math.max(3, w * 0.006); ctx.strokeStyle = "#e2e8f0"; ctx.stroke();
-
-    for (const p of POCKETS) {
-      const sp = tableToScreen(p.x, p.y);
-      const r = POCKET_R_BASE * DIFFICULTIES[difficulty].pocketMult * unitScaleX * scaleAt(p.y);
-      ctx.beginPath(); ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = "#050505"; ctx.fill();
-      ctx.lineWidth = Math.max(2, r * 0.18); ctx.strokeStyle = GOLD; ctx.stroke();
+    const { tableToScreen, unit } = getProjection(w, h);
+    const pocketR = POCKET_R_BASE * DIFFICULTIES[difficulty].pocketMult * unit;
+    const balls = ballsRef.current, cue = balls.find(q => q.isCue);
+    const aim = animatingRef.current ? null : aimStateRef.current || (playersTurn() ? buttonAim() : null);
+    const scene = sceneRef.current;
+    if (scene) {
+      const css = getComputedStyle(canvas), strike = strikeRef.current;
+      let stick = null;
+      if (strike) {
+        // Draw back smoothly, swing through, then rest a moment where the ball was.
+        const far = 3 + 13 * Math.min(1, strike.aim.power), t = strike.time, from = strike.gap;
+        const gap = t < CUE_PULL_TIME ? from + (far - from) * Math.sin(t / CUE_PULL_TIME * Math.PI / 2) : Math.max(0, far * (1 - (t - CUE_PULL_TIME) / (CUE_HIT_TIME - CUE_PULL_TIME)));
+        stick = { x: strike.x, y: strike.y, dirX: strike.aim.dirX, dirY: strike.aim.dirY, gap };
+      } else if (aim && cue) stick = { x: cue.x, y: cue.y, dirX: aim.dirX, dirY: aim.dirY, gap: restingGap() };
+      scene.render({ balls, drops: dropsRef.current, stick, pocketR: pocketR / unit, unit, upright: h > w, colors: { felt: css.getPropertyValue("--felt").trim(), wood: css.getPropertyValue("--board").trim() } });
     }
 
-    if (aimStateRef.current && !animatingRef.current) {
-      const cue = ballsRef.current.find(b => b.isCue);
-      if (cue) {
-        const { dirX, dirY } = aimStateRef.current;
-        const end = computeAimEndpoint(cue.x, cue.y, dirX, dirY, ballsRef.current);
-        const p1 = tableToScreen(cue.x, cue.y), p2 = tableToScreen(end.x, end.y);
-        ctx.save();
-        ctx.setLineDash([w * 0.018, w * 0.012]);
-        ctx.lineWidth = Math.max(3, w * 0.008);
-        ctx.strokeStyle = "#ffffff"; ctx.shadowColor = GOLD; ctx.shadowBlur = 12;
-        ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
-        ctx.restore();
+    if (!scene) {
+      // The rail is the canvas's own CSS background; this is the felt inside it.
+      const a = tableToScreen(0, 0), b = tableToScreen(TABLE_W, TABLE_H);
+      const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), tw = Math.abs(b.x - a.x), th = Math.abs(b.y - a.y);
+      ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--felt"); ctx.fillRect(x0, y0, tw, th);
+      ctx.strokeStyle = INK; ctx.lineWidth = Math.max(3, unit * 1.4); ctx.strokeRect(x0, y0, tw, th);
+
+      for (const p of POCKETS) {
+        const sp = tableToScreen(p.x, p.y);
+        circle(ctx, sp.x, sp.y, pocketR, "#0d1218", CREAM, Math.max(2, unit));
       }
     }
 
-    for (const b of ballsRef.current) {
-      const sp = tableToScreen(b.x, b.y);
-      const r = b.r * unitScaleX * scaleAt(b.y);
-      drawBall(ctx, sp.x, sp.y, r, b);
-    }
-
-    const cue = ballsRef.current.find(b => b.isCue);
-    if (cue) {
-      const sp = tableToScreen(cue.x, cue.y);
-      const r = cue.r * unitScaleX * scaleAt(cue.y);
-      if (hudRef.current) {
-        let top = sp.y - r - 14, anchorBottom = true;
-        if (top < 60) { top = sp.y + r + 14; anchorBottom = false; }
-        hudRef.current.style.left = `${Math.min(Math.max(sp.x, 100), w - 100)}px`;
-        hudRef.current.style.top = `${top}px`;
-        hudRef.current.style.transform = anchorBottom ? "translate(-50%,-100%)" : "translate(-50%,0%)";
-      }
-      if (powerMeterRef.current) {
-        if (aimStateRef.current && !animatingRef.current) {
-          powerMeterRef.current.style.display = "block";
-          powerMeterRef.current.style.left = `${sp.x}px`;
-          powerMeterRef.current.style.top = `${sp.y + r + 34}px`;
-          powerMeterRef.current.querySelector(".fill").style.width = `${Math.round(aimStateRef.current.power * 100)}%`;
-        } else {
-          powerMeterRef.current.style.display = "none";
+    if (aim && cue) {
+      const end = computeAimEndpoint(cue.x, cue.y, aim.dirX, aim.dirY, balls);
+      const line = (from, to, color, width, dash = []) => {
+        const p1 = tableToScreen(from.x, from.y), p2 = tableToScreen(to.x, to.y);
+        ctx.lineCap = "round";
+        for (const [c, lw] of [[INK, width + 4], [color, width]]) {
+          ctx.setLineDash(dash); ctx.strokeStyle = c; ctx.lineWidth = lw;
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
         }
+        ctx.setLineDash([]);
+      };
+      const width = Math.max(3, unit * 1.2);
+      const start = scene ? { x: cue.x + aim.dirX * BALL_R, y: cue.y + aim.dirY * BALL_R } : cue; // the 3D ball is underneath, so start at its edge
+      if (!scene || Math.hypot(end.x - cue.x, end.y - cue.y) > BALL_R) line(start, end, "#ffffff", width, [unit * 4, unit * 4.5]);
+      if (end.hit) {
+        const dx = end.hit.x - end.x, dy = end.hit.y - end.y, d = Math.hypot(dx, dy) || 1;
+        line(scene ? { x: end.hit.x + dx / d * BALL_R, y: end.hit.y + dy / d * BALL_R } : end.hit, { x: end.hit.x + dx / d * 22, y: end.hit.y + dy / d * 22 }, MUSTARD, width);
       }
+      const ghost = tableToScreen(end.x, end.y);
+      circle(ctx, ghost.x, ghost.y, BALL_R * unit, null, "#ffffff", Math.max(2, unit * 0.7));
     }
+    for (const q of balls) {
+      const sp = tableToScreen(q.x, q.y);
+      drawBall(ctx, sp.x, sp.y, q.r * unit, q, q.num === targetRef.current && !q.isCue, !scene);
+    }
+
+    const meter = powerMeterRef.current;
+    if (meter) {
+      meter.style.visibility = aimStateRef.current && !animatingRef.current ? "visible" : "hidden";
+      if (aimStateRef.current) meter.firstChild.style.width = `${Math.round(aimStateRef.current.power * 100)}%`;
+    }
+  }
+
+  // Start each shot already pointing at the ball to sink; the player adjusts from there.
+  function aimAtTarget() {
+    const cue = ballsRef.current.find(b => b.isCue), target = ballsRef.current.find(b => b.num === targetRef.current && !b.isCue);
+    if (cue && target) buttonAngleRef.current = Math.atan2(target.y - cue.y, target.x - cue.x);
+  }
+  // How far the 3D cue sits behind the ball: further back the harder you pull.
+  function restingGap() { return 1.5 + (aimStateRef.current ? 13 * Math.min(1, aimStateRef.current.power) : 0); }
+  // In 3D the cue swings first and `hit` runs as it lands; otherwise the ball is hit straight away.
+  function takeShot(aim, hit) {
+    shotEventsRef.current = [];
+    const cue = ballsRef.current.find(b => b.isCue);
+    if (sceneRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      getCtx(); // phones only allow sound that starts from a tap, so wake it now
+      strikeRef.current = { aim, hit, x: cue.x, y: cue.y, gap: restingGap(), time: 0, done: false };
+    } else hit();
+    aimStateRef.current = null;
+    startAnimation();
+  }
+  function nudgeAim(steps) {
+    if (!playersTurn()) return;
+    buttonAngleRef.current += steps * AIM_STEP;
+    const cue = ballsRef.current.find(b => b.isCue); if (!cue) return;
+    const { dirX, dirY } = buttonAim(), { hit } = computeAimEndpoint(cue.x, cue.y, dirX, dirY, ballsRef.current);
+    setStatusMsg(hit ? `Aiming at the ${hit.num} ball.` : "Aiming at the edge of the table.");
+    if (audioGuideOn) tone(humFreqForAim(cue.x, cue.y, dirX, dirY), { duration: 0.12, peak: 0.08 });
+    draw();
+  }
+  // Holding Left or Right keeps turning, after a short pause.
+  function startHold(steps) {
+    stopHold();
+    holdRef.current.repeated = false;
+    const again = () => { holdRef.current.repeated = true; nudgeAim(steps); holdRef.current.timer = setTimeout(again, 90); };
+    holdRef.current.timer = setTimeout(again, 450);
+  }
+  function stopHold() { clearTimeout(holdRef.current.timer); }
+  function clickAim(steps) {
+    if (holdRef.current.repeated) { holdRef.current.repeated = false; return; }
+    nudgeAim(steps);
+  }
+  function shootWithButton() {
+    if (playersTurn()) shoot({ ...buttonAim(), power: POWERS.find(([key]) => key === powerKey)[2] });
   }
 
   function clearAITimeouts() {
@@ -521,9 +563,14 @@ export default function PoolGame({ onBack }) {
   }
 
   function setupTable(diffKey) {
+    // Stop anything still rolling, or a finished game about to change screens, from landing in the new game.
     clearAITimeouts();
+    if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
+    animatingRef.current = false; setMoving(false); strikeRef.current = null; dropsRef.current = [];
+    aimRef.current.active = false; aimStateRef.current = null; stopHum();
     const diff = DIFFICULTIES[diffKey];
-    ballsRef.current = [...makeRack(diff.count), makeCue()];
+    uprightRef.current = window.matchMedia(UPRIGHT_QUERY).matches;
+    ballsRef.current = [...makeRack(diff.count, uprightRef.current), makeCue(uprightRef.current)];
     sunkNumbersRef.current = []; setSunkNumbers([]);
     targetRef.current = 1; setTargetNum(1);
     shotsCountRef.current = 0; setShots(0);
@@ -532,7 +579,8 @@ export default function PoolGame({ onBack }) {
     turnRef.current = "player"; setTurn("player");
     lastSinkerRef.current = null;
     setStrikeV("center"); setStrikeH("center");
-    setStatusMsg(mode === "vsAI" ? `Your turn — sink the 1 ball first.` : `Sink the 1 ball first — drag anywhere on the table to aim.`);
+    aimAtTarget();
+    setStatusMsg(mode === "vsAI" ? "Your turn. Sink the 1 ball first." : "Sink the 1 ball first. Aim, then tap Shoot.");
     requestAnimationFrame(draw);
   }
 
@@ -568,19 +616,22 @@ export default function PoolGame({ onBack }) {
     if (!aimRef.current.active || aimRef.current.pointerId !== e.pointerId) return;
     aimRef.current.active = false;
     stopHum();
-    const aim = aimStateRef.current; aimStateRef.current = null;
-    if (!aim || aim.pullDist < MIN_PULL_TO_FIRE) { draw(); return; }
+    const aim = aimStateRef.current;
+    if (!aim || aim.pullDist < MIN_PULL_TO_FIRE) { aimStateRef.current = null; draw(); return; }
+    shoot({ ...aim, power: aim.power * DRAG_POWER });
+  }
+  function shoot(aim) {
     const cue = ballsRef.current.find(b => b.isCue); if (!cue) return;
     const speed = aim.power * MAX_SHOT_SPEED;
-    cue.vx = aim.dirX * speed; cue.vy = aim.dirY * speed;
     const vOffset = strikeV === "top" ? 1 : strikeV === "bottom" ? -1 : 0;
     const hOffset = strikeH === "right" ? 1 : strikeH === "left" ? -1 : 0;
-    cue.spinTop = vOffset * speed * SPIN_TOP_FACTOR;
-    cue.spinSide = hOffset * speed * SPIN_SIDE_FACTOR;
-    playCueStrike(aim.power);
     shotsCountRef.current += 1; setShots(shotsCountRef.current);
-    shotEventsRef.current = [];
-    startAnimation();
+    takeShot(aim, () => {
+      cue.vx = aim.dirX * speed; cue.vy = aim.dirY * speed;
+      cue.spinTop = vOffset * speed * SPIN_TOP_FACTOR;
+      cue.spinSide = hOffset * speed * SPIN_SIDE_FACTOR;
+      playCueStrike(Math.min(1, aim.power));
+    });
   }
   function pointerCancel(e) {
     if (!aimRef.current.active || aimRef.current.pointerId !== e.pointerId) return;
@@ -589,28 +640,48 @@ export default function PoolGame({ onBack }) {
 
   function startAnimation() {
     if (animatingRef.current) return;
-    animatingRef.current = true; lastTsRef.current = null;
+    animatingRef.current = true; setMoving(true); lastTsRef.current = null;
     rafIdRef.current = requestAnimationFrame(loop);
   }
   function loop(ts) {
     if (lastTsRef.current == null) lastTsRef.current = ts;
-    const dt = Math.min((ts - lastTsRef.current) / 1000, 0.032);
+    const dt = Math.min((ts - lastTsRef.current) / 1000, 0.13);
     lastTsRef.current = ts;
+    const strike = strikeRef.current;
+    if (strike) {
+      strike.time += dt;
+      if (strike.time < CUE_HIT_TIME) { draw(); rafIdRef.current = requestAnimationFrame(loop); return; }
+      if (!strike.done) { strike.done = true; strike.hit(); }
+      if (strike.time > CUE_HIT_TIME + CUE_REST_TIME) strikeRef.current = null;
+    }
     const diff = DIFFICULTIES[difficulty];
     const pocketR = POCKET_R_BASE * diff.pocketMult;
     const frictionRate = FRICTION_BASE * diff.frictionMult;
-    const { events, live } = stepPhysics(ballsRef.current, dt, pocketR, frictionRate);
-    ballsRef.current = live;
+    // Several small steps when a device draws slowly, so the balls still move at their proper speed.
+    const events = [], steps = Math.max(1, Math.ceil(dt / 0.032));
+    for (let i = 0; i < steps; i++) {
+      const step = stepPhysics(ballsRef.current, dt / steps, pocketR, frictionRate);
+      ballsRef.current = step.live; events.push(...step.events);
+    }
+    const live = ballsRef.current;
     shotEventsRef.current.push(...events);
     for (const ev of events) {
       if (ev.type === "collision") playCollision(ev.num, ev.impactSpeed);
       else if (ev.type === "cushion") playCushion(ev.speed);
-      else if (ev.type === "pocket") playPocketSink(ev.num);
+      else if (ev.type === "pocket") {
+        playPocketSink(ev.num);
+        if (sceneRef.current) dropsRef.current.push({ ...ev.ball, pocket: ev.pocket, t: 0 });
+      }
     }
+    for (const d of dropsRef.current) {
+      d.t += dt / DROP_TIME;
+      d.x += (d.pocket.x - d.x) * Math.min(1, dt * 9); d.y += (d.pocket.y - d.y) * Math.min(1, dt * 9);
+    }
+    dropsRef.current = dropsRef.current.filter(d => d.t < 1);
     draw();
-    const moving = live.some(b => b.vx !== 0 || b.vy !== 0);
-    if (moving) { rafIdRef.current = requestAnimationFrame(loop); }
-    else { animatingRef.current = false; finalizeShot(shotEventsRef.current); shotEventsRef.current = []; }
+    const stillMoving = live.some(b => b.vx !== 0 || b.vy !== 0) || dropsRef.current.length > 0 || strikeRef.current;
+    if (stillMoving) { rafIdRef.current = requestAnimationFrame(loop); }
+    else { animatingRef.current = false; setMoving(false); finalizeShot(shotEventsRef.current); shotEventsRef.current = []; }
   }
 
   function scheduleAITurn() {
@@ -628,15 +699,14 @@ export default function PoolGame({ onBack }) {
   }
 
   function fireAIShot(shot) {
-    aimStateRef.current = null;
     const cue = ballsRef.current.find(b => b.isCue); if (!cue) return;
     const speed = shot.power * MAX_SHOT_SPEED;
-    cue.vx = shot.dirX * speed; cue.vy = shot.dirY * speed;
-    cue.spinTop = 0; cue.spinSide = 0;
-    playCueStrike(shot.power);
     shotsCountRef.current += 1; setShots(shotsCountRef.current);
-    shotEventsRef.current = [];
-    startAnimation();
+    takeShot(shot, () => {
+      cue.vx = shot.dirX * speed; cue.vy = shot.dirY * speed;
+      cue.spinTop = 0; cue.spinSide = 0;
+      playCueStrike(shot.power);
+    });
   }
 
   function finalizeShot(events) {
@@ -650,13 +720,14 @@ export default function PoolGame({ onBack }) {
       sunkList = [...sunkList, ...newlySunkNums]; sunkNumbersRef.current = sunkList; setSunkNumbers(sunkList);
       lastSinkerRef.current = shooter;
     }
-    if (cueSunk) ballsRef.current = [...ballsRef.current, makeCue()];
+    if (cueSunk) ballsRef.current = [...ballsRef.current, makeCue(uprightRef.current)];
 
     const remaining = [];
     for (let n = 1; n <= ballCount; n++) if (!sunkList.includes(n)) remaining.push(n);
     const newTarget = remaining.length ? Math.min(...remaining) : null;
     setTargetNum(newTarget); targetRef.current = newTarget;
-    draw();
+    aimAtTarget();
+    requestAnimationFrame(draw);
 
     const sunkTarget = newlySunkNums.includes(prevTarget);
     const continues = sunkTarget && !cueSunk;
@@ -666,12 +737,12 @@ export default function PoolGame({ onBack }) {
       roundOverRef.current = true;
       if (mode === "vsAI") {
         const winner = lastSinkerRef.current;
-        msg = winner === "player" ? "🏆 You win! You sank the last ball." : "Opponent wins this round — they sank the last ball.";
+        msg = winner === "player" ? "You win! You sank the last ball." : "Opponent wins this round — they sank the last ball.";
         setStatusMsg(msg);
         if (audioGuideOn) speakText(msg, null, null);
         finalizeSession(winner);
       } else {
-        msg = "🎉 Table cleared — every ball is in!";
+        msg = "Table cleared — every ball is in!";
         setStatusMsg(msg);
         if (audioGuideOn) speakText(msg, null, null);
         finalizeSession(null);
@@ -711,6 +782,7 @@ export default function PoolGame({ onBack }) {
   }
 
   function finalizeSession(winner) {
+    const later = (fn, ms) => aiTurnTimeoutsRef.current.push(setTimeout(fn, ms));
     const dur = Date.now() - sessionStartRef.current;
     const shotsN = shotsCountRef.current;
     if (mode === "vsAI") {
@@ -720,7 +792,8 @@ export default function PoolGame({ onBack }) {
         Difficulty: DIFFICULTIES[difficulty].label, Mode: "VS AI", "AI Difficulty": AI_DIFFICULTIES[aiDifficulty].label, Winner: winner,
         "Ease Rating": "—", "Enjoy Rating": "—", Platform: detectPlatform(),
       });
-      setTimeout(() => speakText(winner === "player" ? POOL_BYE_WIN : POOL_BYE_LOSE, null, null), 1800);
+      setResult({ winner });
+      later(() => speakText(winner === "player" ? POOL_BYE_WIN : POOL_BYE_LOSE, null, null), 1800);
     } else {
       const stars = shotsN <= ballCount + 2 ? 3 : shotsN <= ballCount + 5 ? 2 : 1;
       postToAirtable("Table Pool", {
@@ -728,23 +801,37 @@ export default function PoolGame({ onBack }) {
         Score: stars, Total: 3, "Duration (s)": Math.round(dur / 1000), Shots: shotsN, "Balls Sunk": ballCount,
         Difficulty: DIFFICULTIES[difficulty].label, Mode: "Solo", "Ease Rating": "—", "Enjoy Rating": "—", Platform: detectPlatform(),
       });
-      setTimeout(() => speakText(POOL_BYE, null, null), 1800);
+      setResult({ stars, shots: shotsN });
+      later(() => speakText(POOL_BYE, null, null), 1800);
     }
-    setTimeout(() => setScreen("done"), 2600);
+    later(() => setScreen("done"), 2600);
   }
 
   useEffect(() => {
+    if (screen !== "game" || !createScene) return;
+    const canvas = sceneCanvasRef.current;
+    try { sceneRef.current = createScene(canvas, { width: TABLE_W, height: TABLE_H, pockets: POCKETS, ballR: BALL_R }); }
+    catch (error) { console.error("3D table:", error); return; } // carry on with the flat table
+    sceneRef.current.resize();
+    const redraw = () => draw(); // phones can drop the picture while the app is in the background
+    canvas.addEventListener("webglcontextrestored", redraw);
+    return () => { canvas.removeEventListener("webglcontextrestored", redraw); sceneRef.current.dispose(); sceneRef.current = null; };
+  }, [screen]);
+  useEffect(() => {
     if (screen !== "game") return;
-    const handleResize = () => draw();
+    const handleResize = () => { sceneRef.current?.resize(); draw(); };
     window.addEventListener("resize", handleResize);
     draw();
     return () => window.removeEventListener("resize", handleResize);
-  }, [screen, difficulty]);
+  }, [screen, difficulty, theme]);
+  useEffect(() => { window.scrollTo(0, 0); }, [screen]);
+  // Redraw once the number font has loaded.
+  useEffect(() => { document.fonts?.load('700 20px "Atkinson Hyperlegible"').then(() => draw()); }, [screen]);
 
   useEffect(() => () => {
     if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
     for (const id of aiTurnTimeoutsRef.current) clearTimeout(id);
-    stopHum();
+    stopHum(); stopHold();
     window.speechSynthesis?.cancel();
   }, []);
 
@@ -755,100 +842,57 @@ export default function PoolGame({ onBack }) {
 
   // ── SCREENS ─────────────────────────────────────────────────────────────────
   if (screen === "home") return (
-    <div style={center}><div style={{ maxWidth: 640, width: "100%", textAlign: "center" }}>
-      <div style={{ fontSize: 64, marginBottom: 12 }}>🎱</div>
-      <h1 style={{ fontSize: 36, fontWeight: "bold", color: GOLD, marginBottom: 10 }}>Table Pool</h1>
-      <p style={{ fontSize: 22, color: LIGHT, fontWeight: "bold", marginBottom: 20, lineHeight: 1.5 }}>Drag to aim, plan your shot, and clear the table — a game of spatial reasoning and patience.</p>
-      <div style={{ ...card, textAlign: "left", marginBottom: 20 }}>
-        <p style={{ color: "#7dd3fc", fontSize: 17, fontWeight: "bold", marginBottom: 14 }}>GAME MODE</p>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <button onClick={() => setMode("solo")} style={{ background: mode === "solo" ? GOLD : "#0f172a", color: mode === "solo" ? BG : "#e2e8f0", border: `2px solid ${mode === "solo" ? GOLD : "#334155"}`, borderRadius: 14, padding: "16px 18px", fontSize: 19, fontWeight: "bold", textAlign: "left", cursor: "pointer" }}>🎯 Solo — <span style={{ fontWeight: "normal" }}>Clear the table at your own pace</span></button>
-          <button onClick={() => setMode("vsAI")} style={{ background: mode === "vsAI" ? GOLD : "#0f172a", color: mode === "vsAI" ? BG : "#e2e8f0", border: `2px solid ${mode === "vsAI" ? GOLD : "#334155"}`, borderRadius: 14, padding: "16px 18px", fontSize: 19, fontWeight: "bold", textAlign: "left", cursor: "pointer" }}>🤖 VS Opponent — <span style={{ fontWeight: "normal" }}>Take turns, sink the last ball to win</span></button>
-        </div>
-      </div>
-      {mode === "vsAI" && (
-        <div style={{ ...card, textAlign: "left", marginBottom: 20 }}>
-          <p style={{ color: "#7dd3fc", fontSize: 17, fontWeight: "bold", marginBottom: 14 }}>OPPONENT DIFFICULTY</p>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {Object.entries(AI_DIFFICULTIES).map(([key, d]) => {
-              const active = aiDifficulty === key;
-              return (<button key={key} onClick={() => setAiDifficulty(key)} style={{ background: active ? GOLD : "#0f172a", color: active ? BG : "#e2e8f0", border: `2px solid ${active ? GOLD : "#334155"}`, borderRadius: 14, padding: "16px 18px", fontSize: 19, fontWeight: "bold", textAlign: "left", cursor: "pointer" }}>{d.label} — <span style={{ fontWeight: "normal" }}>{d.desc}</span></button>);
-            })}
-          </div>
-        </div>
-      )}
-      <div style={{ ...card, textAlign: "left", marginBottom: 20 }}>
-        <p style={{ color: "#7dd3fc", fontSize: 17, fontWeight: "bold", marginBottom: 14 }}>CHOOSE YOUR DIFFICULTY</p>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {Object.entries(DIFFICULTIES).map(([key, d]) => {
-            const active = difficulty === key;
-            return (<button key={key} onClick={() => setDifficulty(key)} style={{ background: active ? GOLD : "#0f172a", color: active ? BG : "#e2e8f0", border: `2px solid ${active ? GOLD : "#334155"}`, borderRadius: 14, padding: "16px 18px", fontSize: 19, fontWeight: "bold", textAlign: "left", cursor: "pointer" }}>{d.label} — <span style={{ fontWeight: "normal" }}>{d.desc}</span></button>);
-          })}
-        </div>
-      </div>
-      <div style={{ ...card, textAlign: "left", marginBottom: 20 }}>
-        <p style={{ color: "#7dd3fc", fontSize: 17, fontWeight: "bold", marginBottom: 8 }}>AUDIO GUIDE</p>
-        <p style={{ color: LIGHT, fontSize: 17, fontWeight: "bold", marginBottom: 12 }}>A rising tone while you aim, plus spoken updates after each shot. You can turn this off any time — the ball, cue, and pocket sounds stay on either way.</p>
-        <button onClick={() => setAudioGuideOn(v => !v)} style={{ background: audioGuideOn ? GOLD : "#0f172a", color: audioGuideOn ? BG : "#e2e8f0", border: `2px solid ${audioGuideOn ? GOLD : "#334155"}`, borderRadius: 14, padding: "16px 18px", fontSize: 19, fontWeight: "bold", cursor: "pointer", width: "100%" }}>{audioGuideOn ? "🔊 Audio Guide: On — tap to turn off" : "🔇 Audio Guide: Off — tap to turn on"}</button>
-      </div>
-      <AudioButton text={POOL_TTS} large />
-      <p style={{ color: LIGHT, fontSize: 19, fontWeight: "bold", marginBottom: 20 }}>We'll walk you through everything before you start.</p>
-      <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginBottom: 20 }}>
-        <button onClick={() => { setupTable(difficulty); setScreen("game"); }} style={goldBtn}>Start Game →</button>
-        <button onClick={onBack} style={{ background: "#1e293b", color: "#7dd3fc", fontSize: 18, fontWeight: "bold", padding: "18px 28px", borderRadius: 16, border: "2px solid #334155", cursor: "pointer" }}>← Hub</button>
-      </div>
-      <p style={{ color: LIGHT, fontSize: 19, fontWeight: "bold" }}>No time limits · No penalties · Drag anywhere to aim</p>
-    </div></div>
+    <GameHome title="Table Pool" lede="Line up your aim, plan your shot, and clear the table. A game of spatial reasoning and patience."
+      art={<svg aria-hidden="true" viewBox="0 0 200 130"><g stroke={INK} strokeWidth="4" strokeLinejoin="round"><path d="M6 126 92 66" stroke={INK} strokeWidth="13" /><path d="M6 126 92 66" stroke="#8a5a36" strokeWidth="6" /><circle cx="130" cy="58" r="46" fill={INK} /><circle cx="122" cy="48" r="22" fill={CREAM} /><circle cx="66" cy="106" r="18" fill={CREAM} /></g><text x="122" y="60" textAnchor="middle" fontFamily="Josefin Sans" fontWeight="700" fontSize="34" fill={INK}>8</text></svg>}
+      tts={POOL_TTS} steps={["Tap Left or Right to turn your aim", "Choose how hard to hit, then tap Shoot", "Or drag back from the cue ball and let go", "Sink the balls in order, starting with number 1"]}
+      startLabel="Start game" onStart={() => { setupTable(difficulty); setScreen("game"); }} onBack={onBack} note="No time limits · No penalties · Aim with buttons or by dragging">
+      <Choice name="mode" legend="Game mode" value={mode} onChange={setMode} options={[["solo", "Solo", "Clear the table at your own pace"], ["vsAI", "Against an opponent", "Take turns. Sink the last ball to win"]]} />
+      {mode === "vsAI" && <Choice name="opponent" legend="Opponent" value={aiDifficulty} onChange={setAiDifficulty} options={Object.entries(AI_DIFFICULTIES).map(([key, d]) => [key, d.label, d.desc])} />}
+      <Choice name="difficulty" legend="Difficulty" value={difficulty} onChange={setDifficulty} options={Object.entries(DIFFICULTIES).map(([key, d]) => [key, d.label, d.desc])} />
+      <Choice name="audio" legend="Audio guide" value={audioGuideOn} onChange={setAudioGuideOn} options={[[true, "On", "A tone that rises as you line up a pocket, and spoken updates after each shot"], [false, "Off", "Just the sounds of the table"]]} />
+    </GameHome>
   );
 
-  if (screen === "done") return <FeedbackScreen onBack={onBack} gameName="Table Pool" table="Table Pool" />;
+  if (screen === "done") return (
+    <Feedback gameName="Table Pool" onBack={onBack}>
+      {result.winner ? <><h1>{result.winner === "player" ? "You win!" : "Good match!"}</h1><p className="cg-lede">{result.winner === "player" ? "You sank the last ball." : "The opponent sank the last ball this time."}</p></>
+        : <><h1>Table cleared!</h1><Stars count={result.stars} /><p className="cg-lede">You cleared {ballCount} balls in {result.shots} shots.</p></>}
+    </Feedback>
+  );
 
+  const waiting = moving || (mode === "vsAI" && turn !== "player") || targetNum === null;
+  const status = moving ? "Rolling..." : statusMsg;
+  const hold = steps => ({ onClick: () => clickAim(steps), onPointerDown: () => startHold(steps), onPointerUp: stopHold, onPointerLeave: stopHold, onPointerCancel: stopHold, onContextMenu: e => e.preventDefault() });
+  const pickRow = (legend, value, onChange, options) => (
+    <div className="pl-pick" role="group" aria-label={legend}><span aria-hidden="true">{legend}</span>{options.map(([key, label]) => <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}>{label}</button>)}</div>
+  );
   return (
-    <div style={{ ...page, display: "flex", flexDirection: "column", alignItems: "center" }}>
-      <div style={{ maxWidth: 940, width: "100%" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-          <button onClick={onBack} style={{ background: "transparent", color: "#64748b", border: "1px solid #334155", borderRadius: 10, padding: "10px 18px", fontSize: 16, cursor: "pointer" }}>← Hub</button>
-          <div style={{ textAlign: "center" }}>
-            <span style={{ color: GOLD, fontSize: 17, fontWeight: "bold" }}>
-              {mode === "vsAI" ? (turn === "player" ? "🎯 Your Turn" : "🤖 Opponent's Turn") : DIFFICULTIES[difficulty].label} · Target: {targetNum ?? "—"}
-            </span>
-            <span style={{ color: LIGHT, fontSize: 16, fontWeight: "bold", display: "block" }}>
-              {mode === "vsAI" ? `${DIFFICULTIES[difficulty].label} · vs ${AI_DIFFICULTIES[aiDifficulty].label} · ` : ""}Shots: {shots} · Sunk: {sunkNumbers.length}/{ballCount}
-            </span>
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={() => setAudioGuideOn(v => !v)} aria-label="Toggle audio guide" style={{ background: "#1e293b", color: LIGHT, border: "1px solid #334155", borderRadius: 10, padding: "10px 14px", fontSize: 15, fontWeight: "bold", cursor: "pointer" }}>{audioGuideOn ? "🔊" : "🔇"}</button>
-            <button onClick={() => setupTable(difficulty)} style={{ background: "#1e293b", color: LIGHT, border: "1px solid #334155", borderRadius: 10, padding: "10px 18px", fontSize: 15, fontWeight: "bold", cursor: "pointer" }}>🔄 Reset</button>
-          </div>
+    <main className="cg pl" data-theme={theme}>
+      <GameBar title="Table Pool" stat={[targetNum ? `Sink the ${targetNum} ball` : "All balls sunk", `${shots} ${shots === 1 ? "shot" : "shots"}`]} onBack={onBack}
+        readText={`${statusMsg} You are aiming for the ${targetNum} ball. ${sunkNumbers.length} of ${ballCount} balls sunk, in ${shots} shots.`} />
+      <div className="pl-area">
+        <p className="pl-status" role="status">{status}</p>
+        <div className="pl-table">
+          {createScene && <canvas ref={sceneCanvasRef} className="pl-scene" aria-hidden="true" />}
+          <canvas ref={canvasRef} role="img" aria-label="Pool table" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerCancel} />
+          <div ref={powerMeterRef} className="pl-meter" aria-hidden="true"><div /></div>
         </div>
-        <div style={{ position: "relative", width: "100%", maxWidth: 900, aspectRatio: "2/1", margin: "0 auto 16px", borderRadius: 20, overflow: "hidden", touchAction: "none", background: "#000", border: "2px solid #334155" }}>
-          <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block", touchAction: "none" }}
-            onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerCancel} onPointerLeave={pointerCancel} />
-          <div ref={hudRef} style={{ position: "absolute", pointerEvents: "none", background: "rgba(15,23,42,0.9)", border: `2px solid ${GOLD}`, borderRadius: 12, padding: "8px 14px", color: "#fff", fontSize: 16, fontWeight: "bold", whiteSpace: "nowrap", maxWidth: "80%", overflow: "hidden", textOverflow: "ellipsis", textAlign: "center" }}>{statusMsg}</div>
-          <div ref={powerMeterRef} style={{ position: "absolute", display: "none", width: 120, height: 14, background: "#1e293b", border: "2px solid #334155", borderRadius: 8, transform: "translate(-50%,0)", overflow: "hidden", pointerEvents: "none" }}>
-            <div className="fill" style={{ height: "100%", width: "0%", background: `linear-gradient(90deg,#22c55e,${GOLD},#ef4444)` }} />
-          </div>
+        <div className="pl-aim">
+          <button type="button" className="cg-btn" aria-disabled={waiting} {...hold(-1)}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 19A9 9 0 0 0 5 9M4 3v7h7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>Left</button>
+          <button type="button" className="cg-btn cg-btn-main" aria-disabled={waiting} onClick={shootWithButton}>Shoot</button>
+          <button type="button" className="cg-btn" aria-disabled={waiting} {...hold(1)}>Right<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 19A9 9 0 0 1 19 9M20 3v7h-7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
         </div>
-        <div style={{ display: "flex", justifyContent: "center", gap: 28, marginBottom: 14, flexWrap: "wrap" }}>
-          <div>
-            <p style={{ color: "#7dd3fc", fontSize: 13, fontWeight: "bold", textAlign: "center", marginBottom: 6, letterSpacing: 1 }}>SPIN — UP/DOWN</p>
-            <div style={{ display: "flex", gap: 8 }}>
-              <SpinButton active={strikeV === "top"} onClick={() => setStrikeV(strikeV === "top" ? "center" : "top")} icon="⬆️" label="Follow" />
-              <SpinButton active={strikeV === "center"} onClick={() => setStrikeV("center")} icon="⏺" label="Center" />
-              <SpinButton active={strikeV === "bottom"} onClick={() => setStrikeV(strikeV === "bottom" ? "center" : "bottom")} icon="⬇️" label="Draw" />
-            </div>
-          </div>
-          <div>
-            <p style={{ color: "#7dd3fc", fontSize: 13, fontWeight: "bold", textAlign: "center", marginBottom: 6, letterSpacing: 1 }}>SPIN — LEFT/RIGHT</p>
-            <div style={{ display: "flex", gap: 8 }}>
-              <SpinButton active={strikeH === "left"} onClick={() => setStrikeH(strikeH === "left" ? "center" : "left")} icon="⬅️" label="Left" />
-              <SpinButton active={strikeH === "center"} onClick={() => setStrikeH("center")} icon="⏺" label="Center" />
-              <SpinButton active={strikeH === "right"} onClick={() => setStrikeH(strikeH === "right" ? "center" : "right")} icon="➡️" label="Right" />
-            </div>
-          </div>
+        {pickRow("Power", powerKey, setPowerKey, POWERS)}
+        <details className="pl-spin"><summary>Spin (optional)</summary>
+          {pickRow("After the hit", strikeV, setStrikeV, [["bottom", "Roll back"], ["center", "None"], ["top", "Follow"]])}
+          {pickRow("Curve", strikeH, setStrikeH, [["left", "Left"], ["center", "None"], ["right", "Right"]])}
+        </details>
+        <div className="pl-foot">
+          <button type="button" className="cg-btn" onClick={() => setupTable(difficulty)}>Start again</button>
+          <button type="button" className="cg-btn" onClick={() => setAudioGuideOn(v => !v)}>Audio guide: {audioGuideOn ? "on" : "off"}</button>
+          <ThemeButton theme={theme} onToggle={toggleTheme} />
         </div>
-        <p style={{ color: LIGHT, fontSize: 17, fontWeight: "bold", textAlign: "center" }}>Drag anywhere on the table, pull back from the cue ball, and release to shoot.</p>
       </div>
-    </div>
+    </main>
   );
 }
