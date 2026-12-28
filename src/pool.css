@@ -5,7 +5,8 @@
 .pl-status{min-height:2.6em;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:700;line-height:1.25}
 /* 226 by 126 is the table plus its wooden rail, in the game's own units */
 .pl-table{position:relative;align-self:center;width:min(100%,calc((100svh - 21rem)*1.79));min-width:min(100%,24rem);aspect-ratio:226/126;background:var(--board);border:4px solid var(--edge);border-radius:18px;overflow:hidden}
-.pl-table canvas{display:block;width:100%;height:100%;touch-action:none}
+.pl-table canvas{display:block;position:relative;width:100%;height:100%;touch-action:none}
+.pl-table .pl-scene{position:absolute;inset:0}
 .pl-meter{position:absolute;left:50%;bottom:4px;width:min(60%,16rem);height:1.1rem;transform:translateX(-50%);background:#1f2a37;border:3px solid #fffdf6;border-radius:8px;visibility:hidden;pointer-events:none}
 .pl-meter div{height:100%;width:0;background:#f3c75a}
 .pl-aim{align-self:center;width:100%;max-width:40rem;display:flex;flex-wrap:wrap;gap:12px}
