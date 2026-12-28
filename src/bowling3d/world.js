@@ -1,4 +1,4 @@
-// Physics for the 3D bowling test. Metres and seconds: x is right, y is up, and the ball rolls towards -z.
+// Physics for the 3D Bowling game. Metres and seconds: x is right, y is up, and the ball rolls towards -z.
 import RAPIER from "@dimforge/rapier3d-compat";
 
 export const LANE_HALF = 0.62, GUTTER_W = 0.26, GUTTER_DEPTH = 0.1;
